@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { importPlaygroundLayout, KNOWN_OBJECT_IDS, layoutInsertSql } from "../layout-import.js";
 import { normalizeLayoutInput } from "../worker/layouts.js";
+import { shipHullMarkup } from "../js/ship-hull.js";
 import {
   FURNITURE_IDS,
   STACK_BASE_IDS,
@@ -85,12 +86,47 @@ assert.match(car, /blocksPlacement: false/);
 assert.match(car, /shortcut: 'A'/);
 assert.match(page, /const horizontalOnly = id === 'car'/);
 assert.match(page, /if \(itemId === 'car'\) return carSvg\(neighbors\)/);
-assert.match(page, /if \(itemId === 'ship'\) return shipSvg\(neighbors\)/);
+assert.match(page, /if \(itemId === 'ship'\) return shipSvg\(neighbors, r, c\)/);
 const stretchFn = page.slice(page.indexOf("function stretchSvgForCell"), page.indexOf("function appendMapItemIcon"));
 assert.doesNotMatch(stretchFn, /horse|crate|bush|cow|boar|barrel/);
 const shipFn = page.slice(page.indexOf("function shipSvg"), page.indexOf("function shipRunSvg"));
 assert.match(shipFn, /return getMapItem\('ship'\)\.svg/);
 assert.match(shipFn, /!n\.left && !n\.right && !n\.up && !n\.down/);
+assert.match(shipFn, /shipHullMarkup\(shipComponentCells\(r, c\), r, c\)/);
+assert.match(page, /function shipComponentCells/);
+assert.match(page.slice(page.indexOf("function shipComponentCells"), page.indexOf("function shipSvg")), /featureNeighbors/);
+assert.match(page, /A6\.5 6\.5/);
+assert.doesNotMatch(page, /function shipCornerSvg/);
+assert.match(page, /id="redoBtn"/);
+assert.match(page, /function redo\(\)/);
+assert.match(page, /redoStack = \[\]/);
+const redoKeys = page.slice(page.indexOf("document.addEventListener('keydown'"));
+assert.match(redoKeys, /key === 'z' && e\.shiftKey/);
+assert.match(redoKeys, /key === 'y'/);
+assert.match(redoKeys, /redo\(\)/);
+assert.ok(redoKeys.indexOf("redo()") < redoKeys.indexOf("MAP_ITEM_BY_SHORTCUT"), "redo is handled before Horse's Y");
+
+{
+  const wide = [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]];
+  const rail = shipHullMarkup(wide, 0, 1);
+  assert.match(rail, /5\.5L/, "3×2 top rail stays straight across the middle");
+  assert.doesNotMatch(rail, /M5\.5 5\.5/, "3×2 middle is not a square corner");
+  const bow = shipHullMarkup(wide, 0, 0);
+  assert.match(bow, /2\.5 2[46]/, "3×2 left bow reaches the rounded tip");
+  assert.match(bow, /5\.5/, "3×2 hull keeps the top rail");
+  assert.doesNotMatch(bow, /M5\.5 5\.5/, "3×2 bow is not a square corner");
+  assert.match(bow, /L2\.86 /, "3×2 bow is a curve, not a rectangle");
+  assert.match(bow, /overflow="visible"/, "the bow stroke can cross the shared edge");
+  const stern = shipHullMarkup(wide, 0, 2);
+  assert.match(stern, /21\.5 2[46]/, "3×2 right bow mirrors the left");
+  const tall = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]];
+  const top = shipHullMarkup(tall, 0, 0);
+  assert.match(top, /2\.5/, "2×3 bow is on the short top end");
+  assert.match(top, /5\.5/, "2×3 side stays straight under the bow");
+  const ell = shipHullMarkup([[0, 0], [0, 1], [0, 2], [1, 0], [2, 0]], 0, 0);
+  assert.match(ell, /L5\.6 15\.93/, "an L rounds the convex corner");
+  assert.doesNotMatch(ell, /fill=/);
+}
 const neighborFn = page.slice(page.indexOf("function featureNeighbors"), page.indexOf("function tableSvg"));
 assert.match(neighborFn, /const horizontalOnly = id === 'car'/);
 assert.match(neighborFn, /edgeClosed/);
