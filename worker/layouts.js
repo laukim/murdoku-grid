@@ -215,8 +215,9 @@ function normalizeWalls(raw, width, height, noun = "Wall") {
 function normalizeObjects(raw, width, height) {
   if (raw == null) return { ok: true, value: [] };
   if (!Array.isArray(raw)) return { ok: false, error: "Objects must be an array" };
-  // A cell may hold a stacking base and one obstacle, so the list can be
-  // longer than the grid. Anything past two items per cell is still too many.
+  // A cell may hold a stacking base and one top item, so the list can be
+  // longer than the grid. The top item is an obstacle, or a chair or bed
+  // on a ship. Anything past two items per cell is still too many.
   if (raw.length > width * height * 2) return { ok: false, error: "Too many objects" };
 
   const items = [];

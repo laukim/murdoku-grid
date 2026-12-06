@@ -116,6 +116,9 @@ assert.ok(signedKeys > 0 && playKeys > signedKeys, "editor letter keys run befor
 const guestKeys = keydown.slice(playKeys);
 assert.match(guestKeys, /selectByKey/);
 assert.doesNotMatch(guestKeys, /selectMapItem|MAP_ITEM_BY_SHORTCUT|toggleGuestShip/);
+const guestTools = html.slice(html.indexOf('id="guestShipTools"'), html.indexOf("<h2>Tools</h2>"));
+assert.match(guestTools, /id="guestShipBtn"/);
+assert.doesNotMatch(guestTools, /Chair|Bed|Barrel|data-item/);
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 assert.match(readme, /solve_progress/);
@@ -462,6 +465,70 @@ assert.deepEqual(layoutStill.body.layout.objects, [{ r: 0, c: 1, id: "table" }])
   const sharedDeck = await call(env, "GET", `/api/layouts/${deckId}`, { key: null });
   assert.deepEqual(sharedDeck.body.layout.objects, deck.body.layout.objects);
   assert.equal(sharedDeck.body.layout.title, "Barrel deck");
+}
+
+{
+  const cabin = await call(env, "POST", "/api/layouts", {
+    key: KIM,
+    body: sample({
+      title: "Cabin",
+      objects: [
+        { r: 0, c: 0, id: "ship" },
+        { r: 0, c: 0, id: "chair" },
+        { r: 1, c: 1, id: "bed" },
+        { r: 2, c: 0, id: "barrel" },
+      ],
+    }),
+    deps,
+  });
+  assert.equal(cabin.status, 201, JSON.stringify(cabin.body));
+  assert.deepEqual(cabin.body.layout.objects, [
+    { r: 0, c: 0, id: "ship" },
+    { r: 0, c: 0, id: "chair" },
+    { r: 1, c: 1, id: "bed" },
+    { r: 2, c: 0, id: "barrel" },
+  ]);
+  const cabinId = cabin.body.layout.id;
+  const cabinBefore = layoutSnapshot(db, cabinId);
+  const underFurniture = await call(env, "PUT", `/api/layouts/${cabinId}/progress`, {
+    key: OTHER,
+    body: {
+      marks: [{ r: 1, c: 1, confirmed: 0, blocked: false, pencil: [] }],
+      ships: [
+        { r: 1, c: 1, id: "ship" },
+        { r: 2, c: 0, id: "ship" },
+        { r: 2, c: 2, id: "ship" },
+      ],
+      objects: [{ r: 0, c: 0, id: "crate" }, { r: 1, c: 1, id: "chair" }],
+      title: "Guest edit",
+      walls: ["v,0,0"],
+      windows: ["h,0,0"],
+      user_sub: "kim-sub",
+    },
+    deps,
+  });
+  assert.equal(underFurniture.status, 200, JSON.stringify(underFurniture.body));
+  assert.deepEqual(underFurniture.body.progress.ships, [
+    { r: 1, c: 1, id: "ship" },
+    { r: 2, c: 0, id: "ship" },
+    { r: 2, c: 2, id: "ship" },
+  ]);
+  assert.equal(underFurniture.body.layout, undefined);
+  assert.deepEqual(layoutSnapshot(db, cabinId), cabinBefore);
+  const sharedCabin = await call(env, "GET", `/api/layouts/${cabinId}`, { key: null });
+  assert.deepEqual(sharedCabin.body.layout.objects, cabin.body.layout.objects);
+  assert.equal(sharedCabin.body.layout.title, "Cabin");
+  assert.deepEqual(sharedCabin.body.layout.walls, ["h,0,0", "v,1,2"]);
+  const guestDenied = await call(env, "PUT", `/api/layouts/${cabinId}`, {
+    key: OTHER,
+    body: sample({
+      title: "Cabin",
+      objects: [{ r: 0, c: 0, id: "chair" }],
+    }),
+    deps,
+  });
+  assert.equal(guestDenied.status, 404);
+  assert.deepEqual(layoutSnapshot(db, cabinId), cabinBefore);
 }
 
 {

@@ -282,6 +282,45 @@ const deps = { now: clock(), id: ids() };
   const stackedGet = await call(env, "GET", `/api/layouts/${stacked.body.layout.id}`, { key: null });
   assert.deepEqual(stackedGet.body.layout.objects, stacked.body.layout.objects);
 
+  const furniture = await call(env, "POST", "/api/layouts", {
+    body: sample({
+      title: "Cabin",
+      objects: [
+        { r: 0, c: 0, id: "chair" },
+        { r: 0, c: 0, id: "ship" },
+        { r: 0, c: 1, id: "ship" },
+        { r: 0, c: 1, id: "bed" },
+        { r: 0, c: 2, id: "bed" },
+        { r: 1, c: 0, id: "ship" },
+        { r: 1, c: 0, id: "barrel" },
+      ],
+    }),
+    deps,
+  });
+  assert.equal(furniture.status, 201, JSON.stringify(furniture.body));
+  assert.deepEqual(furniture.body.layout.objects, [
+    { r: 0, c: 0, id: "ship" },
+    { r: 0, c: 0, id: "chair" },
+    { r: 0, c: 1, id: "ship" },
+    { r: 0, c: 1, id: "bed" },
+    { r: 0, c: 2, id: "bed" },
+    { r: 1, c: 0, id: "ship" },
+    { r: 1, c: 0, id: "barrel" },
+  ]);
+  const furnitureRow = await db.prepare("SELECT objects_json, user_sub FROM layouts WHERE id = ?").bind(furniture.body.layout.id).first();
+  assert.equal(furnitureRow.objects_json, JSON.stringify(furniture.body.layout.objects));
+  assert.equal(furnitureRow.user_sub, "kim-sub");
+  const furniturePut = await call(env, "PUT", `/api/layouts/${furniture.body.layout.id}`, {
+    body: sample({
+      title: "Cabin",
+      objects: furniture.body.layout.objects,
+    }),
+    deps,
+  });
+  assert.equal(furniturePut.status, 200, JSON.stringify(furniturePut.body));
+  assert.deepEqual(furniturePut.body.layout.objects, furniture.body.layout.objects);
+  assert.equal(furniturePut.body.layout.user_sub, undefined);
+
   const tooMany = [];
   for (let n = 0; n < 4 * 3 * 2 + 1; n++) tooMany.push({ r: 0, c: 0, id: n % 2 ? "barrel" : "ship" });
   const overflow = await call(env, "POST", "/api/layouts", {
