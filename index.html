@@ -982,6 +982,25 @@
       height: calc(var(--cell-size) * 0.72);
     }
 
+    .cell.stacked-cell {
+      cursor: not-allowed;
+    }
+
+    .workspace.mode-map .cell.stacked-cell {
+      cursor: pointer;
+    }
+
+    .cell.stacked-cell .map-feature-cover {
+      color: #4b5563;
+      opacity: 1;
+      z-index: 2;
+    }
+
+    .cell.stacked-cell .map-feature-cover svg {
+      width: calc(var(--cell-size) * 0.72);
+      height: calc(var(--cell-size) * 0.72);
+    }
+
     .cell.user-blocked .x-overlay {
       color: #888;
       font-weight: 500;
@@ -1084,11 +1103,11 @@
         <p class="sidebar-note">Room walls: click for wall, window, or open. Drag draws or clears.</p>
 
         <h2>Furniture</h2>
-        <p class="sidebar-note">People can be placed here</p>
+        <p class="sidebar-note">People can be placed here. A ship, bed, carpet, or oil slick stays one drawing when an obstacle sits on a cell. Erase takes that obstacle off first.</p>
         <div class="map-picker" id="furniturePicker"></div>
 
         <h2>Obstacles</h2>
-        <p class="sidebar-note">Blocks placement</p>
+        <p class="sidebar-note">Blocks placement. On a ship, bed, carpet, or oil slick, the obstacle sits on top of that cell.</p>
         <div class="map-picker" id="obstaclePicker"></div>
         <p class="hint">The letter on each item selects it. <kbd>E</kbd> erase · <kbd>X</kbd> mark X · <kbd>1</kbd>–<kbd>9</kbd> by order</p>
       </div>
@@ -1102,7 +1121,7 @@
 
       <div id="guestShipTools" hidden>
         <h2>Ship</h2>
-        <p class="sidebar-note">Place a ship on empty cells. Drag to stretch it across cells, including across a room wall. Click a ship you added to remove it. Letter keys still select characters.</p>
+        <p class="sidebar-note">Place a ship on an empty cell, or under an obstacle already on the puzzle. Drag stretches it, including across a room wall. Click a ship you added to remove it. Erase removes that ship and leaves the puzzle’s obstacle. Letter keys still select characters.</p>
         <div class="map-picker">
           <button type="button" class="map-item-btn" id="guestShipBtn" aria-pressed="false">Ship</button>
         </div>
@@ -1179,7 +1198,19 @@
   </section>
   </div>
 
-  <script>
+  <script type="module">
+    import {
+      applyGuestShipCell,
+      applyMapItem,
+      cellShowsItem,
+      eraseTopLayer,
+      isGuestShip,
+      isStackBase,
+      objectBlocksCell,
+      paintPlan,
+      restoreGuestShipCell,
+    } from "./js/object-stack.js";
+
     /** @typedef {'pencil'|'map'|'x'|'erase'} ToolMode */
 
     const LONG_PRESS_MS = 450;
@@ -1435,16 +1466,20 @@
      * - confirmed: character index placed here, or null
      * - pencil: Set of char indices marked as candidates
      * - blocked: user-marked X — no one can be placed here
-     * - feature: map item id (furniture or obstacle), or null
+     * - feature: the only object, or the stacking base when cover is set
+     * - cover: one obstacle on a ship, bed, carpet, or oil slick, or null
      */
-    /** @type {{ confirmed: (number|null)[], pencil: Set<number>[], blocked: boolean, feature: string|null }[]} */
+    /** @type {{ confirmed: (number|null)[], pencil: Set<number>[], blocked: boolean, feature: string|null, cover: string|null }[]} */
     let board = [];
     /**
-     * Features from the shared layout, before this account's ships.
-     * Guest ships are the cells that are ships here and empty in this grid.
+     * Objects from the shared layout, before this account's ships.
+     * A guest ship is a ship here whose layout feature is not already a ship.
+     * It may sit under a layout obstacle stored in layoutCovers.
      * @type {(string|null)[][]}
      */
     let layoutFeatures = [];
+    /** @type {(string|null)[][]} */
+    let layoutCovers = [];
     /** @type {typeof board[]} */
     let history = [];
     /** @type {Set<string>} keys like "h,r,c" or "v,r,c" */
@@ -1547,6 +1582,7 @@
           pencil: new Set(cell.pencil),
           blocked: cell.blocked,
           feature: cell.feature,
+          cover: cell.cover || null,
         }))
       );
     }
@@ -1582,19 +1618,18 @@
       return { id, label: id, blocksPlacement: true, svg: other.svg };
     }
 
-    function mapItemBlocks(id) {
-      return getMapItem(id).blocksPlacement !== false;
-    }
-
     function featureNeighbors(r, c, id) {
       // Open cell edges join a stretchable item. A wall or window does not.
       // Placement is separate and can still cross that border, as a bed does.
+      // Cover counts as the same item, so an obstacle on a base does not
+      // split that base, and a covered run still meets its neighbors.
       const horizontalOnly = id === 'car';
+      const has = (rr, cc) => cellShowsItem(board[rr][cc], id);
       return {
-        left: c > 0 && board[r][c - 1].feature === id && !edgeClosed(`v,${r},${c - 1}`),
-        right: c < cols - 1 && board[r][c + 1].feature === id && !edgeClosed(`v,${r},${c}`),
-        up: !horizontalOnly && r > 0 && board[r - 1][c].feature === id && !edgeClosed(`h,${r - 1},${c}`),
-        down: !horizontalOnly && r < rows - 1 && board[r + 1][c].feature === id && !edgeClosed(`h,${r},${c}`),
+        left: c > 0 && has(r, c - 1) && !edgeClosed(`v,${r},${c - 1}`),
+        right: c < cols - 1 && has(r, c + 1) && !edgeClosed(`v,${r},${c}`),
+        up: !horizontalOnly && r > 0 && has(r - 1, c) && !edgeClosed(`h,${r - 1},${c}`),
+        down: !horizontalOnly && r < rows - 1 && has(r + 1, c) && !edgeClosed(`h,${r},${c}`),
       };
     }
 
@@ -1870,7 +1905,7 @@
       return getMapItem(itemId).svg;
     }
 
-    function appendMapItemIcon(div, itemId, underlay = false, cellR = null, cellC = null) {
+    function appendMapItemIcon(div, itemId, underlay = false, cellR = null, cellC = null, cover = false) {
       const item = getMapItem(itemId);
       const icon = document.createElement('span');
       const stretchable = item.stretchable && cellR != null && cellC != null;
@@ -1884,6 +1919,7 @@
         if (item.gridScale) icon.style.setProperty('--feature-scale', String(item.gridScale));
         icon.innerHTML = item.svg;
       }
+      if (cover) icon.classList.add('map-feature-cover');
 
       icon.title = item.label;
       div.appendChild(icon);
@@ -1974,6 +2010,7 @@
           pencil: new Set(),
           blocked: false,
           feature: null,
+          cover: null,
         }))
       );
     }
@@ -2003,8 +2040,12 @@
 
     function cellIsUnavailable(r, c) {
       const cell = board[r][c];
-      if (cell.feature != null && mapItemBlocks(cell.feature)) return true;
+      if (objectBlocksCell(cell)) return true;
       return cell.blocked || isRowColBlocked(r, c);
+    }
+
+    function cellHasMarks(cell) {
+      return cell.confirmed !== null || cell.pencil.size > 0 || cell.blocked;
     }
 
     function clearCellMarks(r, c) {
@@ -2106,7 +2147,7 @@
       const cell = board[r][c];
 
       if (action === 'x-toggle') {
-        if ((cell.feature != null && mapItemBlocks(cell.feature)) || cell.confirmed !== null) return false;
+        if (objectBlocksCell(cell) || cell.confirmed !== null) return false;
         if (cell.blocked) {
           cell.blocked = false;
           return true;
@@ -2117,7 +2158,7 @@
       }
 
       if (action === 'x-add') {
-        if ((cell.feature != null && mapItemBlocks(cell.feature)) || cell.confirmed !== null || cell.blocked) return false;
+        if (objectBlocksCell(cell) || cell.confirmed !== null || cell.blocked) return false;
         cell.pencil.clear();
         cell.blocked = true;
         return true;
@@ -2125,6 +2166,24 @@
 
       if (action === 'erase') {
         let changed = false;
+        if (canEditLayout()) {
+          // Obstacle first, then the stacking base. A base that still has
+          // pencil marks, a person, or an X keeps today's mark erase.
+          if (cell.cover && isStackBase(cell.feature)) {
+            eraseTopLayer(cell);
+            return true;
+          }
+          if (!cellHasMarks(cell) && isStackBase(cell.feature) && !cell.cover) {
+            eraseTopLayer(cell);
+            return true;
+          }
+        } else if (isGuestShip(cell, layoutFeatureAt(r, c))) {
+          restoreGuestShipCell(cell, {
+            feature: layoutFeatureAt(r, c),
+            cover: layoutCoverAt(r, c),
+          });
+          changed = true;
+        }
         if (cell.confirmed !== null) {
           removePlacement(r, c);
           changed = true;
@@ -2144,22 +2203,9 @@
           if (!guestShipMode()) return false;
           return applyGuestShip(r, c, action === 'map-toggle');
         }
-      }
-
-      if (action === 'map-toggle') {
-        if (cell.feature === selectedMapItem) {
-          cell.feature = null;
-          return true;
-        }
-        if (mapItemBlocks(selectedMapItem)) clearCellMarks(r, c);
-        cell.feature = selectedMapItem;
-        return true;
-      }
-
-      if (action === 'map-add') {
-        if (cell.feature === selectedMapItem) return false;
-        if (mapItemBlocks(selectedMapItem)) clearCellMarks(r, c);
-        cell.feature = selectedMapItem;
+        const placed = applyMapItem(cell, selectedMapItem, { toggle: action === 'map-toggle' });
+        if (!placed.changed) return false;
+        if (placed.blocks) clearCellMarks(r, c);
         return true;
       }
 
@@ -2234,22 +2280,23 @@
       return row ? row[c] : null;
     }
 
-    function captureLayoutFeatures() {
-      layoutFeatures = board.map((row) => row.map((cell) => cell.feature));
+    function layoutCoverAt(r, c) {
+      const row = layoutCovers[r];
+      return row ? row[c] : null;
     }
 
-    /** Guest ships only land on cells the shared layout left empty. */
+    function layoutCellAt(r, c) {
+      return { feature: layoutFeatureAt(r, c), cover: layoutCoverAt(r, c) };
+    }
+
+    function captureLayoutFeatures() {
+      layoutFeatures = board.map((row) => row.map((cell) => cell.feature));
+      layoutCovers = board.map((row) => row.map((cell) => cell.cover || null));
+    }
+
+    /** Guest ships land on empty cells or under a layout obstacle. */
     function applyGuestShip(r, c, toggle) {
-      const cell = board[r][c];
-      const base = layoutFeatureAt(r, c);
-      if (cell.feature === 'ship') {
-        if (!toggle || base != null) return false;
-        cell.feature = null;
-        return true;
-      }
-      if (cell.feature != null || base != null) return false;
-      cell.feature = 'ship';
-      return true;
+      return applyGuestShipCell(board[r][c], layoutCellAt(r, c), toggle);
     }
 
     function applyGuestShips(ships) {
@@ -2257,13 +2304,14 @@
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           board[r][c].feature = layoutFeatures[r][c];
+          board[r][c].cover = layoutCovers[r] ? layoutCovers[r][c] : null;
         }
       }
       for (const ship of ships || []) {
         if (!ship || ship.id !== 'ship') continue;
         const cell = board[ship.r] && board[ship.r][ship.c];
-        if (!cell || layoutFeatureAt(ship.r, ship.c) != null) continue;
-        cell.feature = 'ship';
+        if (!cell) continue;
+        applyGuestShipCell(cell, layoutCellAt(ship.r, ship.c), false);
       }
       renderGrid();
       renderCharList();
@@ -2274,10 +2322,9 @@
       let changed = false;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (board[r][c].feature === 'ship' && layoutFeatures[r][c] == null) {
-            board[r][c].feature = null;
-            changed = true;
-          }
+          if (!isGuestShip(board[r][c], layoutFeatures[r][c])) continue;
+          restoreGuestShipCell(board[r][c], layoutCellAt(r, c));
+          changed = true;
         }
       }
       if (changed) {
@@ -2588,8 +2635,18 @@
       div.dataset.c = String(c);
       applyRoomWallClasses(div, r, c);
 
-      const isFurniture = cell.feature != null && !mapItemBlocks(cell.feature);
-      const isBlocking = cell.feature != null && mapItemBlocks(cell.feature);
+      const plan = paintPlan(cell);
+      if (plan.kind === 'stack') {
+        div.classList.add('furniture-cell', 'stacked-cell');
+        if (plan.base === 'carpet') div.classList.add('carpet-cell');
+        if (plan.base === 'oil-slick') div.classList.add('oil-slick-cell');
+        appendMapItemIcon(div, cell.feature, false, r, c);
+        appendMapItemIcon(div, cell.cover, false, r, c, true);
+        return div;
+      }
+
+      const isFurniture = plan.kind === 'furniture';
+      const isBlocking = plan.kind === 'obstacle';
       const isCarpet = cell.feature === 'carpet';
       const isCar = cell.feature === 'car';
       const isOilSlick = cell.feature === 'oil-slick';
@@ -2670,10 +2727,10 @@
 
     function refreshAfterInteraction(r, c, action, wasDragging) {
       if (wasDragging) {
-        if (mode === 'map') refreshPlacementEffects();
+        if (mode === 'map' || mode === 'erase') refreshPlacementEffects();
         return;
       }
-      if (action === 'place' || action === 'map-toggle' || action === 'map-add') {
+      if (action === 'place' || action === 'map-toggle' || action === 'map-add' || action === 'erase') {
         refreshPlacementEffects();
         return;
       }
@@ -2696,7 +2753,7 @@
       const before = gesture.historyPushed ? null : snapshotState();
       if (applyCellAction(r, c, dragActionForMode())) {
         ensureGestureHistory(before);
-        if (mode === 'map') refreshFeatureNeighborhood(r, c);
+        if (mode === 'map' || mode === 'erase') refreshFeatureNeighborhood(r, c);
         else refreshCell(r, c);
       }
       els.grid.querySelector(`[data-r="${r}"][data-c="${c}"]`)?.classList.add('drag-over');
@@ -2968,6 +3025,7 @@
       els.labels.value = characters.join(', ');
       board = createEmptyBoard(rows, cols);
       layoutFeatures = board.map((row) => row.map(() => null));
+      layoutCovers = board.map((row) => row.map(() => null));
       roomEdges = new Set();
       windowEdges = new Set();
       history = [];
@@ -3257,8 +3315,7 @@
       const ships = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (board[r][c].feature !== 'ship') continue;
-          if (layoutFeatures[r] && layoutFeatures[r][c] != null) continue;
+          if (!isGuestShip(board[r][c], layoutFeatureAt(r, c))) continue;
           ships.push({ r, c, id: 'ship' });
         }
       }
@@ -3271,6 +3328,7 @@
         for (let c = 0; c < cols; c++) {
           const cell = board[r][c];
           if (cell.feature) objects.push({ r, c, id: cell.feature });
+          if (cell.cover) objects.push({ r, c, id: cell.cover });
         }
       }
       return {
@@ -3460,7 +3518,9 @@
       els.labels.value = characters.join(', ');
       board = createEmptyBoard(rows, cols);
       for (const obj of layout.objects || []) {
-        if (board[obj.r] && board[obj.r][obj.c]) board[obj.r][obj.c].feature = obj.id;
+        const cell = board[obj.r] && board[obj.r][obj.c];
+        if (!cell) continue;
+        applyMapItem(cell, obj.id, { toggle: false });
       }
       for (const mark of layout.marks || []) {
         const cell = board[mark.r] && board[mark.r][mark.c];
@@ -3684,7 +3744,11 @@
     }
 
     function showImportedLayout(layout) {
-      applySavedLayout(layout);
+      // Import draws a file onto the board. It does not adopt a saved layout id,
+      // so Update saved cannot write this file over an existing puzzle.
+      const drawn = { ...layout };
+      delete drawn.id;
+      applySavedLayout(drawn);
       const wallCount = layout.walls.length;
       const windowCount = (layout.windows || []).length;
       const objectCount = layout.objects.length;

@@ -422,6 +422,49 @@ assert.deepEqual(layoutStill.body.layout.objects, [{ r: 0, c: 1, id: "table" }])
 }
 
 {
+  const deck = await call(env, "POST", "/api/layouts", {
+    key: KIM,
+    body: sample({
+      title: "Barrel deck",
+      objects: [
+        { r: 0, c: 0, id: "barrel" },
+        { r: 0, c: 1, id: "ship" },
+        { r: 0, c: 2, id: "ship" },
+      ],
+    }),
+    deps,
+  });
+  assert.equal(deck.status, 201, JSON.stringify(deck.body));
+  assert.deepEqual(deck.body.layout.objects, [
+    { r: 0, c: 0, id: "barrel" },
+    { r: 0, c: 1, id: "ship" },
+    { r: 0, c: 2, id: "ship" },
+  ]);
+  const deckId = deck.body.layout.id;
+  const deckBefore = layoutSnapshot(db, deckId);
+  const underBarrel = await call(env, "PUT", `/api/layouts/${deckId}/progress`, {
+    key: OTHER,
+    body: {
+      marks: [],
+      ships: [{ r: 0, c: 0, id: "ship" }],
+      objects: [{ r: 0, c: 0, id: "crate" }],
+      title: "Guest edit",
+      walls: ["v,0,0"],
+      windows: ["h,0,0"],
+      user_sub: "kim-sub",
+    },
+    deps,
+  });
+  assert.equal(underBarrel.status, 200, JSON.stringify(underBarrel.body));
+  assert.deepEqual(underBarrel.body.progress.ships, [{ r: 0, c: 0, id: "ship" }]);
+  assert.equal(underBarrel.body.layout, undefined);
+  assert.deepEqual(layoutSnapshot(db, deckId), deckBefore);
+  const sharedDeck = await call(env, "GET", `/api/layouts/${deckId}`, { key: null });
+  assert.deepEqual(sharedDeck.body.layout.objects, deck.body.layout.objects);
+  assert.equal(sharedDeck.body.layout.title, "Barrel deck");
+}
+
+{
   const legacy = new LocalD1();
   legacy.db.exec(`CREATE TABLE solve_progress (
     user_sub TEXT NOT NULL,

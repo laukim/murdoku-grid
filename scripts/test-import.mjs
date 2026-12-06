@@ -5,6 +5,18 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { importPlaygroundLayout, KNOWN_OBJECT_IDS, layoutInsertSql } from "../layout-import.js";
 import { normalizeLayoutInput } from "../worker/layouts.js";
+import {
+  FURNITURE_IDS,
+  STACK_BASE_IDS,
+  applyGuestShipCell,
+  applyMapItem,
+  cellShowsItem,
+  eraseTopLayer,
+  isGuestShip,
+  mergeObjectList,
+  objectBlocksCell,
+  paintPlan,
+} from "../js/object-stack.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -81,7 +93,22 @@ assert.match(shipFn, /return getMapItem\('ship'\)\.svg/);
 assert.match(shipFn, /!n\.left && !n\.right && !n\.up && !n\.down/);
 const neighborFn = page.slice(page.indexOf("function featureNeighbors"), page.indexOf("function tableSvg"));
 assert.match(neighborFn, /const horizontalOnly = id === 'car'/);
+assert.match(neighborFn, /edgeClosed/);
+assert.match(neighborFn, /cellShowsItem/);
 assert.doesNotMatch(neighborFn, /ship|barrel/);
+assert.deepEqual(
+  [...furnitureBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1]),
+  FURNITURE_IDS,
+);
+assert.deepEqual(STACK_BASE_IDS, ["bed", "carpet", "oil-slick", "ship"]);
+const buildCell = page.slice(page.indexOf("function buildCellElement"), page.indexOf("function refreshCell"));
+const stackedDraw = buildCell.indexOf("appendMapItemIcon(div, cell.feature, false, r, c);\n        appendMapItemIcon(div, cell.cover, false, r, c, true);");
+assert.ok(stackedDraw > buildCell.indexOf("plan.kind === 'stack'"), "merged base is drawn before the obstacle");
+assert.match(page, /eraseTopLayer\(cell\)/);
+assert.match(page, /objectBlocksCell\(cell\)/);
+assert.match(page, /applyGuestShipCell/);
+assert.match(page, /restoreGuestShipCell/);
+assert.match(page, /delete drawn\.id/);
 
 const shortcuts = [...catalog.matchAll(/shortcut: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(shortcuts).size, shortcuts.length, "map letters are unique");
@@ -269,6 +296,141 @@ expectReject({}, /Width must be an integer/);
   assert.match(layoutInsertSql(layout), /"id":"ship"/);
   assert.match(layoutInsertSql(layout), /"id":"barrel"/);
 }
+
+{
+  const layout = expectImport({
+    id: "saved-layout-id",
+    title: "Not an update",
+    width: 3,
+    height: 2,
+    objects: [
+      { r: 0, c: 1, id: "barrel" },
+      { r: 0, c: 0, id: "ship" },
+      { r: 0, c: 1, id: "ship" },
+      { r: 0, c: 2, id: "ship" },
+    ],
+  });
+  assert.equal(layout.id, undefined, "import does not keep a saved layout id");
+  assert.deepEqual(layout.objects, [
+    { r: 0, c: 0, id: "ship" },
+    { r: 0, c: 1, id: "ship" },
+    { r: 0, c: 1, id: "barrel" },
+    { r: 0, c: 2, id: "ship" },
+  ]);
+}
+
+{
+  const replaced = expectImport({
+    title: "No stack",
+    width: 2,
+    height: 2,
+    objects: [
+      { r: 0, c: 0, id: "chair" },
+      { r: 0, c: 0, id: "barrel" },
+      { r: 0, c: 1, id: "car" },
+      { r: 0, c: 1, id: "crate" },
+      { r: 1, c: 0, id: "horse" },
+      { r: 1, c: 0, id: "bush" },
+      { r: 1, c: 1, id: "ship" },
+      { r: 1, c: 1, id: "bed" },
+    ],
+  });
+  assert.deepEqual(replaced.objects, [
+    { r: 0, c: 0, id: "barrel" },
+    { r: 0, c: 1, id: "crate" },
+    { r: 1, c: 0, id: "bush" },
+    { r: 1, c: 1, id: "bed" },
+  ]);
+}
+
+{
+  const row = [
+    { feature: "ship", cover: null },
+    { feature: "ship", cover: null },
+    { feature: "ship", cover: null },
+  ];
+  applyMapItem(row[1], "barrel", { toggle: true });
+  assert.equal(row[0].feature, "ship");
+  assert.deepEqual(row[1], { feature: "ship", cover: "barrel" });
+  assert.equal(row[2].feature, "ship");
+  assert.equal(cellShowsItem(row[0], "ship") && cellShowsItem(row[1], "ship") && cellShowsItem(row[2], "ship"), true);
+  assert.equal(cellShowsItem(row[1], "barrel"), true);
+  assert.equal(objectBlocksCell(row[1]), true);
+  assert.equal(objectBlocksCell(row[0]), false);
+  assert.equal(objectBlocksCell(row[2]), false);
+  assert.deepEqual(paintPlan(row[1]), { kind: "stack", base: "ship", cover: "barrel", blocked: true });
+  assert.equal(paintPlan(row[0]).kind, "furniture");
+  assert.equal(eraseTopLayer(row[1]), "obstacle");
+  assert.deepEqual(row[1], { feature: "ship", cover: null });
+  assert.equal(cellShowsItem(row[1], "ship"), true);
+  assert.equal(objectBlocksCell(row[1]), false);
+  assert.equal(eraseTopLayer(row[1]), "base");
+  assert.equal(row[1].feature, null);
+  assert.equal(eraseTopLayer({ feature: "chair", cover: null }), null);
+  assert.equal(eraseTopLayer({ feature: "car", cover: null }), null);
+  assert.equal(eraseTopLayer({ feature: "horse", cover: null }), null);
+  assert.equal(eraseTopLayer({ feature: "barrel", cover: null }), null);
+}
+
+for (const base of ["bed", "carpet", "oil-slick", "ship"]) {
+  const covered = { feature: base, cover: null };
+  applyMapItem(covered, "barrel", { toggle: false });
+  assert.deepEqual(covered, { feature: base, cover: "barrel" }, `${base} keeps the obstacle on top`);
+  const under = { feature: "barrel", cover: null };
+  applyMapItem(under, base, { toggle: false });
+  assert.deepEqual(under, { feature: base, cover: "barrel" }, `${base} stretches under a lone obstacle`);
+  assert.equal(objectBlocksCell({ feature: base, cover: null }), false);
+}
+
+for (const id of ["chair", "car", "horse"]) {
+  const onBase = { feature: "ship", cover: null };
+  applyMapItem(onBase, id, { toggle: true });
+  assert.deepEqual(onBase, { feature: id, cover: null }, `${id} replaces a ship`);
+  const onObstacle = { feature: "barrel", cover: null };
+  applyMapItem(onObstacle, id, { toggle: false });
+  assert.deepEqual(onObstacle, { feature: id, cover: null }, `${id} does not hide under a barrel`);
+  const bare = { feature: id, cover: null };
+  applyMapItem(bare, "barrel", { toggle: true });
+  assert.deepEqual(bare, { feature: "barrel", cover: null }, `a barrel replaces ${id}`);
+  assert.equal(objectBlocksCell({ feature: id, cover: null }), false);
+}
+
+{
+  const bed = { feature: "bed", cover: null };
+  applyMapItem(bed, "ship", { toggle: false });
+  assert.deepEqual(bed, { feature: "ship", cover: null });
+  const chair = { feature: "chair", cover: null };
+  applyMapItem(chair, "ship", { toggle: false });
+  assert.deepEqual(chair, { feature: "ship", cover: null });
+}
+
+{
+  const cell = { feature: "barrel", cover: null };
+  const layout = { feature: "barrel", cover: null };
+  assert.equal(applyGuestShipCell(cell, layout, false), true);
+  assert.deepEqual(cell, { feature: "ship", cover: "barrel" });
+  assert.equal(isGuestShip(cell, layout.feature), true);
+  assert.equal(applyGuestShipCell(cell, layout, true), true);
+  assert.deepEqual(cell, { feature: "barrel", cover: null });
+  const layoutShip = { feature: "ship", cover: "barrel" };
+  assert.equal(applyGuestShipCell(layoutShip, { feature: "ship", cover: "barrel" }, true), false);
+  assert.equal(layoutShip.feature, "ship");
+  assert.equal(layoutShip.cover, "barrel");
+  for (const feature of ["bed", "chair", "car", "horse", "carpet"]) {
+    const occupied = { feature, cover: null };
+    assert.equal(applyGuestShipCell(occupied, { feature, cover: null }, true), false);
+    assert.equal(occupied.feature, feature);
+  }
+}
+
+assert.deepEqual(mergeObjectList([
+  { r: 1, c: 1, id: "ship" },
+  { r: 1, c: 1, id: "barrel" },
+  { r: 1, c: 1, id: "crate" },
+]), [
+  { r: 1, c: 1, id: "ship" },
+  { r: 1, c: 1, id: "crate" },
+]);
 
 {
   const layout = expectImport({ title: "O'Hare", width: 2, height: 2, walls: [] });

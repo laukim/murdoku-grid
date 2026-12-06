@@ -1,3 +1,4 @@
+import { mergeObjectList } from "../js/object-stack.js";
 import { sortLayouts } from "../layout-order.js";
 import { SCHEMA_SQL } from "./schema.js";
 
@@ -214,9 +215,11 @@ function normalizeWalls(raw, width, height, noun = "Wall") {
 function normalizeObjects(raw, width, height) {
   if (raw == null) return { ok: true, value: [] };
   if (!Array.isArray(raw)) return { ok: false, error: "Objects must be an array" };
-  if (raw.length > width * height) return { ok: false, error: "Too many objects" };
+  // A cell may hold a stacking base and one obstacle, so the list can be
+  // longer than the grid. Anything past two items per cell is still too many.
+  if (raw.length > width * height * 2) return { ok: false, error: "Too many objects" };
 
-  const byCell = new Map();
+  const items = [];
   for (const item of raw) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return { ok: false, error: "Invalid object" };
     if (!Number.isInteger(item.r) || !Number.isInteger(item.c)) return { ok: false, error: "Invalid object cell" };
@@ -224,12 +227,9 @@ function normalizeObjects(raw, width, height) {
       return { ok: false, error: "Object is outside the grid" };
     }
     if (typeof item.id !== "string" || !FEATURE_ID.test(item.id)) return { ok: false, error: "Invalid object id" };
-    byCell.set(`${item.r},${item.c}`, { r: item.r, c: item.c, id: item.id });
+    items.push({ r: item.r, c: item.c, id: item.id });
   }
-  return {
-    ok: true,
-    value: [...byCell.values()].sort((a, b) => a.r - b.r || a.c - b.c),
-  };
+  return { ok: true, value: mergeObjectList(items) };
 }
 
 export function normalizeMarks(raw, width, height, characterCount) {
