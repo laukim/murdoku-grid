@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LocalD1 } from "./local-d1.js";
 import { handleLayoutsRequest } from "../worker/layouts-api.js";
+import { ensureProgressSchema } from "../worker/progress.js";
 import { issueSession, SESSION_COOKIE } from "../worker/session.js";
 import worker from "../worker/index.js";
 
@@ -98,12 +99,23 @@ assert.match(html, /Guests and unsigned visitors keep character letters/);
 assert.match(html, /const PROGRESS_SAVE_MS = 800/);
 const putFn = html.slice(html.indexOf("async function putSolveProgress"), html.indexOf("function disarmProgressAutosave"));
 assert.match(putFn, /\/api\/layouts\/\$\{encodeURIComponent\(layoutId\)\}\/progress/);
-assert.match(putFn, /body: \{ marks \}/);
+assert.match(putFn, /body: \{ marks, ships \}/);
 assert.doesNotMatch(putFn, /walls|objects|title|windows/);
+assert.match(html, /id="guestShipTools" hidden/);
+assert.match(html, /id="guestShipBtn"/);
+assert.match(html, /Letter keys still select characters/);
+assert.match(html, /els\.guestShipTools\.hidden = !canSaveProgress\(\)/);
+assert.match(html, /function guestShipMode\(\)/);
+assert.match(html, /function applyGuestShip\(r, c, toggle\)/);
+assert.match(html, /function collectGuestShips\(\)/);
+assert.equal([...html.matchAll(/await putSolveProgress\(layoutId, marks, ships\)/g)].length, 3);
 const keydown = html.slice(html.indexOf("document.addEventListener('keydown'"));
 const signedKeys = keydown.indexOf("if (canEditLayout())");
 const playKeys = keydown.indexOf("selectByKey");
 assert.ok(signedKeys > 0 && playKeys > signedKeys, "editor letter keys run before guest character play");
+const guestKeys = keydown.slice(playKeys);
+assert.match(guestKeys, /selectByKey/);
+assert.doesNotMatch(guestKeys, /selectMapItem|MAP_ITEM_BY_SHORTCUT|toggleGuestShip/);
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 assert.match(readme, /solve_progress/);
@@ -111,6 +123,11 @@ assert.match(readme, /\/api\/layouts\/:id\/progress/);
 assert.match(readme, /Guest/);
 assert.match(readme, /Unsigned/);
 assert.match(readme, /Library editors/);
+assert.match(readme, /ships_json/);
+assert.match(readme, /ship is `L`/);
+assert.match(readme, /barrel is `Q`/);
+const shipMigration = readFileSync(new URL("../migrations/0005_solve_progress_ships.sql", import.meta.url), "utf8");
+assert.match(shipMigration, /ALTER TABLE solve_progress ADD COLUMN ships_json/);
 
 const migration = readFileSync(new URL("../migrations/0004_solve_progress.sql", import.meta.url), "utf8");
 assert.match(migration, /CREATE TABLE IF NOT EXISTS solve_progress/);
@@ -169,6 +186,7 @@ const saved = await call(env, "PUT", `/api/layouts/${id}/progress`, {
 });
 assert.equal(saved.status, 200, JSON.stringify(saved.body));
 assert.deepEqual(saved.body.progress.marks, [{ r: 0, c: 0, confirmed: null, blocked: false, pencil: [0, 2] }]);
+assert.deepEqual(saved.body.progress.ships, []);
 assert.equal(saved.body.progress.updated_at, "2026-10-08T12:00:01.000Z");
 assert.equal(saved.body.progress.user_sub, undefined);
 assert.equal(saved.body.layout, undefined);
@@ -291,6 +309,11 @@ assert.deepEqual(layoutStill.body.layout.objects, [{ r: 0, c: 1, id: "table" }])
     { marks: [{ r: 0, c: 0, confirmed: 0, blocked: true, pencil: [] }] },
     { marks: [{ r: 9, c: 0, confirmed: null, blocked: true, pencil: [] }] },
     { marks: [{ r: 0, c: 0, confirmed: null, blocked: false, pencil: [0, 0] }] },
+    { marks: [], ships: { r: 0, c: 0 } },
+    { marks: [], ships: [{ r: 0, c: 0, id: "barrel" }] },
+    { marks: [], ships: [{ r: 0, c: 0, id: "crate" }] },
+    { marks: [], ships: [{ r: 9, c: 0, id: "ship" }] },
+    { marks: [], ships: [{ r: 0, c: 0 }] },
   ];
   for (const body of cases) {
     const response = await call(env, "PUT", `/api/layouts/${freshId}/progress`, { key: OTHER, body, deps });
@@ -310,6 +333,111 @@ assert.deepEqual(layoutStill.body.layout.objects, [{ r: 0, c: 1, id: "table" }])
   assert.equal(junk.cookies.length, 1);
   assert.match(junk.cookies[0], /Max-Age=0/);
   assert.deepEqual(layoutSnapshot(db, freshId), untouched);
+
+  const guestShips = [
+    { r: 2, c: 0, id: "ship" },
+    { r: 2, c: 1, id: "ship" },
+  ];
+  const placed = await call(env, "PUT", `/api/layouts/${freshId}/progress`, {
+    key: OTHER,
+    body: {
+      marks: [{ r: 1, c: 1, confirmed: null, blocked: false, pencil: [0] }],
+      ships: guestShips,
+      objects: [{ r: 0, c: 0, id: "barrel" }, { r: 2, c: 0, id: "ship" }],
+      title: "Guest edit",
+      walls: ["v,0,0"],
+      windows: ["h,0,0"],
+      characters: ["Zed"],
+      user_sub: "kim-sub",
+    },
+    deps,
+  });
+  assert.equal(placed.status, 200, JSON.stringify(placed.body));
+  assert.deepEqual(placed.body.progress.ships, guestShips);
+  assert.deepEqual(placed.body.progress.marks, [{ r: 1, c: 1, confirmed: null, blocked: false, pencil: [0] }]);
+  assert.equal(placed.body.layout, undefined);
+  assert.deepEqual(layoutSnapshot(db, freshId), untouched);
+  const shared = await call(env, "GET", `/api/layouts/${freshId}`, { key: null });
+  assert.equal(shared.body.layout.title, "Progress checks");
+  assert.deepEqual(shared.body.layout.objects, [{ r: 0, c: 1, id: "table" }]);
+  assert.deepEqual(shared.body.layout.walls, ["h,0,0", "v,1,2"]);
+  const otherAccount = await call(env, "GET", `/api/layouts/${freshId}/progress`, { key: NEAR });
+  assert.deepEqual(otherAccount.body, { progress: null });
+  const editorProgress = await call(env, "GET", `/api/layouts/${freshId}/progress`, { key: KIM });
+  assert.deepEqual(editorProgress.body, { progress: null });
+  const readOwn = await call(env, "GET", `/api/layouts/${freshId}/progress`, { key: OTHER });
+  assert.deepEqual(readOwn.body.progress.ships, guestShips);
+
+  const denied = await call(env, "PUT", `/api/layouts/${freshId}/progress`, {
+    key: OTHER,
+    body: { marks: [], ships: [{ r: 0, c: 0, id: "barrel" }] },
+    deps,
+  });
+  assert.equal(denied.status, 400);
+  assert.deepEqual(layoutSnapshot(db, freshId), untouched);
+  const kept = await call(env, "GET", `/api/layouts/${freshId}/progress`, { key: OTHER });
+  assert.deepEqual(kept.body.progress.ships, guestShips);
+
+  const layoutWrite = await call(env, "PUT", `/api/layouts/${freshId}`, {
+    key: OTHER,
+    body: sample({ title: "Progress checks", objects: [{ r: 0, c: 0, id: "ship" }] }),
+    deps,
+  });
+  assert.equal(layoutWrite.status, 404);
+  assert.deepEqual(layoutSnapshot(db, freshId), untouched);
+}
+
+{
+  const authored = await call(env, "POST", "/api/layouts", {
+    key: KIM,
+    body: sample({
+      title: "Dock",
+      objects: [{ r: 1, c: 1, id: "ship" }, { r: 0, c: 0, id: "barrel" }],
+    }),
+    deps,
+  });
+  assert.equal(authored.status, 201, JSON.stringify(authored.body));
+  assert.deepEqual(authored.body.layout.objects, [
+    { r: 0, c: 0, id: "barrel" },
+    { r: 1, c: 1, id: "ship" },
+  ]);
+  const dockId = authored.body.layout.id;
+  const dockBefore = layoutSnapshot(db, dockId);
+  const extra = await call(env, "PUT", `/api/layouts/${dockId}/progress`, {
+    key: OTHER,
+    body: {
+      marks: [],
+      ships: [{ r: 1, c: 0, id: "ship" }],
+      objects: [{ r: 0, c: 0, id: "barrel" }],
+    },
+    deps,
+  });
+  assert.equal(extra.status, 200, JSON.stringify(extra.body));
+  assert.deepEqual(extra.body.progress.ships, [{ r: 1, c: 0, id: "ship" }]);
+  assert.deepEqual(layoutSnapshot(db, dockId), dockBefore);
+  const kimBoard = await call(env, "GET", `/api/layouts/${dockId}`, { key: KIM });
+  assert.deepEqual(kimBoard.body.layout.objects, authored.body.layout.objects);
+  const kimShips = await call(env, "GET", `/api/layouts/${dockId}/progress`, { key: KIM });
+  assert.deepEqual(kimShips.body, { progress: null });
+}
+
+{
+  const legacy = new LocalD1();
+  legacy.db.exec(`CREATE TABLE solve_progress (
+    user_sub TEXT NOT NULL,
+    layout_id TEXT NOT NULL,
+    marks_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_sub, layout_id)
+  )`);
+  legacy.db.prepare(
+    "INSERT INTO solve_progress (user_sub, layout_id, marks_json, updated_at) VALUES (?, ?, ?, ?)",
+  ).run("other-sub", "00000000-0000-4000-8000-000000000099", "[]", "2026-10-08T12:00:00.000Z");
+  await ensureProgressSchema(legacy);
+  const columns = legacy.db.prepare("PRAGMA table_info(solve_progress)").all().map((column) => column.name);
+  assert.ok(columns.includes("ships_json"));
+  const row = legacy.db.prepare("SELECT ships_json FROM solve_progress").get();
+  assert.equal(row.ships_json, "[]");
 }
 
 {

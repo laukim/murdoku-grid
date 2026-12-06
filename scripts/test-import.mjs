@@ -34,7 +34,7 @@ function catalogEntry(block, id) {
   return block.slice(start, next === -1 ? block.length : next);
 }
 
-for (const id of ["boulder", "rubble", "crate", "bush", "cow", "boar"]) {
+for (const id of ["boulder", "rubble", "crate", "bush", "cow", "boar", "barrel"]) {
   const entry = catalogEntry(obstacleBlock, id);
   assert.equal(entry.includes("stretchable"), false, `${id} stays a single cell`);
   assert.equal(entry.includes("blocksPlacement: false"), false, `${id} blocks placement`);
@@ -50,6 +50,22 @@ assert.match(catalogEntry(obstacleBlock, "crate"), /shortcut: 'N'/);
 assert.match(catalogEntry(obstacleBlock, "bush"), /shortcut: 'F'/);
 assert.match(catalogEntry(obstacleBlock, "cow"), /shortcut: 'K'/);
 assert.match(catalogEntry(obstacleBlock, "boar"), /shortcut: 'J'/);
+assert.match(catalogEntry(obstacleBlock, "barrel"), /shortcut: 'Q'/);
+
+const SHIP_SVG = '<svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="6.5"/><path d="M12 6.8v10.4"/><path d="M4.8 9.5h4"/><path d="M4.8 12h4"/><path d="M4.8 14.5h4"/><path d="M15.2 9.5h4"/><path d="M15.2 12h4"/><path d="M15.2 14.5h4"/></svg>';
+const BARREL_SVG = '<svg viewBox="0 0 24 24"><path d="M7.5 6.2C7.5 4.8 9.5 3.8 12 3.8s4.5 1 4.5 2.4v11.2c0 1.4-2 2.4-4.5 2.4s-4.5-1-4.5-2.4V6.2z"/><path d="M7.5 6.2C7.5 7.4 9.5 8.2 12 8.2s4.5-.8 4.5-2"/><path d="M7.5 10.2h9"/><path d="M7.5 15h9"/><path d="M9.5 6.6v10.6"/><path d="M12 4.6v13.4"/><path d="M14.5 6.6v10.6"/></svg>';
+const ship = catalogEntry(furnitureBlock, "ship");
+assert.match(ship, /stretchable: true/);
+assert.match(ship, /blocksPlacement: false/);
+assert.match(ship, /category: 'furniture'/);
+assert.match(ship, /shortcut: 'L'/);
+assert.ok(ship.includes(SHIP_SVG), "ship uses the approved longboat SVG");
+assert.equal(page.split(SHIP_SVG).length, 2, "approved ship SVG is pasted once");
+const barrel = catalogEntry(obstacleBlock, "barrel");
+assert.ok(barrel.includes(BARREL_SVG), "barrel uses the approved drum SVG");
+assert.equal(page.split(BARREL_SVG).length, 2, "approved barrel SVG is pasted once");
+assert.equal(barrel.includes("fill="), false, "barrel stays stroke-only");
+assert.equal(ship.includes("fill="), false, "ship stays stroke-only");
 
 const car = catalogEntry(furnitureBlock, "car");
 assert.match(car, /stretchable: true/);
@@ -57,7 +73,15 @@ assert.match(car, /blocksPlacement: false/);
 assert.match(car, /shortcut: 'A'/);
 assert.match(page, /const horizontalOnly = id === 'car'/);
 assert.match(page, /if \(itemId === 'car'\) return carSvg\(neighbors\)/);
-assert.doesNotMatch(page.slice(page.indexOf("function stretchSvgForCell"), page.indexOf("function appendMapItemIcon")), /horse|crate|bush|cow|boar/);
+assert.match(page, /if \(itemId === 'ship'\) return shipSvg\(neighbors\)/);
+const stretchFn = page.slice(page.indexOf("function stretchSvgForCell"), page.indexOf("function appendMapItemIcon"));
+assert.doesNotMatch(stretchFn, /horse|crate|bush|cow|boar|barrel/);
+const shipFn = page.slice(page.indexOf("function shipSvg"), page.indexOf("function shipRunSvg"));
+assert.match(shipFn, /return getMapItem\('ship'\)\.svg/);
+assert.match(shipFn, /!n\.left && !n\.right && !n\.up && !n\.down/);
+const neighborFn = page.slice(page.indexOf("function featureNeighbors"), page.indexOf("function tableSvg"));
+assert.match(neighborFn, /const horizontalOnly = id === 'car'/);
+assert.doesNotMatch(neighborFn, /ship|barrel/);
 
 const shortcuts = [...catalog.matchAll(/shortcut: '([^']+)'/g)].map((match) => match[1]);
 assert.equal(new Set(shortcuts).size, shortcuts.length, "map letters are unique");
@@ -226,6 +250,24 @@ expectReject({}, /Width must be an integer/);
     { r: 0, c: 0, id: "cash-register" },
     { r: 0, c: 1, id: "cash-register" },
   ]);
+}
+
+{
+  const layout = expectImport({
+    title: "Dock",
+    width: 3,
+    height: 2,
+    objects: [
+      { r: 0, c: 1, id: "ship" },
+      { r: 1, c: 2, type: "Barrel" },
+    ],
+  });
+  assert.deepEqual(layout.objects, [
+    { r: 0, c: 1, id: "ship" },
+    { r: 1, c: 2, id: "barrel" },
+  ]);
+  assert.match(layoutInsertSql(layout), /"id":"ship"/);
+  assert.match(layoutInsertSql(layout), /"id":"barrel"/);
 }
 
 {
