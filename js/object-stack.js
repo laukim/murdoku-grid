@@ -1,11 +1,15 @@
 /**
  * One cell holds a single object, except a stacking base may sit under
- * one obstacle. Bases are ship, bed, carpet, and oil-slick. A chair, car,
- * horse, or second base still replaces the cell. An obstacle on a base
- * does not replace that base.
+ * one top item. Bases are ship, bed, carpet, and oil-slick.
+ *
+ * An obstacle may cover any base. A chair or a bed may cover a ship only.
+ * That is still two layers: the ship stays the base, and the chair, bed, or
+ * obstacle is the one item on top. A chair does not stack on a bed, carpet,
+ * or oil slick. A chair, car, or horse still replaces the cell when it is
+ * the only object there.
  *
  * `feature` is the only object, or the base when `cover` is set.
- * `cover` is the obstacle on top. It is never a second piece of furniture.
+ * `cover` is the top item. It is never a third layer.
  */
 
 export const FURNITURE_IDS = ["chair", "bed", "carpet", "car", "oil-slick", "horse", "ship"];
@@ -13,6 +17,7 @@ export const STACK_BASE_IDS = ["bed", "carpet", "oil-slick", "ship"];
 
 const FURNITURE = new Set(FURNITURE_IDS);
 const STACK_BASES = new Set(STACK_BASE_IDS);
+const SHIP_FURNITURE_TOP = new Set(["chair", "bed"]);
 
 export function isStackBase(id) {
   return STACK_BASES.has(id);
@@ -22,6 +27,10 @@ export function isObstacle(id) {
   return typeof id === "string" && id.length > 0 && !FURNITURE.has(id);
 }
 
+function isShipFurnitureTop(id) {
+  return SHIP_FURNITURE_TOP.has(id);
+}
+
 export function cellShowsItem(cell, id) {
   if (!cell || !id) return false;
   return cell.feature === id || cell.cover === id;
@@ -29,19 +38,20 @@ export function cellShowsItem(cell, id) {
 
 export function objectBlocksCell(cell) {
   if (!cell) return false;
-  if (cell.cover) return true;
+  if (cell.cover) return isObstacle(cell.cover);
   return isObstacle(cell.feature);
 }
 
 /**
- * Draw order for one cell. A stack paints the merged base, then the obstacle.
+ * Draw order for one cell. A stack paints the merged base, then the top item.
+ * A chair or bed on a ship stays open. An obstacle on a base blocks that cell.
  * Other cells stay a single furniture or obstacle icon.
  */
 export function paintPlan(cell) {
   const feature = cell?.feature ?? null;
   const cover = cell?.cover ?? null;
   if (isStackBase(feature) && cover) {
-    return { kind: "stack", base: feature, cover, blocked: true };
+    return { kind: "stack", base: feature, cover, blocked: isObstacle(cover) };
   }
   if (isObstacle(feature)) return { kind: "obstacle", id: feature, blocked: true };
   if (feature) return { kind: "furniture", id: feature, blocked: false };
@@ -57,6 +67,17 @@ export function applyMapItem(cell, itemId, { toggle = false } = {}) {
   const selectedIsObstacle = isObstacle(itemId);
   const selectedIsBase = isStackBase(itemId);
 
+  // Chair or bed on a ship: one top item. The ship stays the base.
+  if (cell.feature === "ship" && isShipFurnitureTop(itemId)) {
+    if (cell.cover === itemId) {
+      if (!toggle) return { changed: false, blocks: false };
+      cell.cover = null;
+      return { changed: true, blocks: false };
+    }
+    cell.cover = itemId;
+    return { changed: true, blocks: false };
+  }
+
   if (selectedIsObstacle && isStackBase(cell.feature)) {
     if (cell.cover === itemId) {
       if (!toggle) return { changed: false, blocks: false };
@@ -67,6 +88,13 @@ export function applyMapItem(cell, itemId, { toggle = false } = {}) {
     return { changed: true, blocks: true };
   }
 
+  // A ship stretches under a lone chair or bed. That furniture stays on top.
+  if (itemId === "ship" && isShipFurnitureTop(cell.feature) && !cell.cover) {
+    cell.cover = cell.feature;
+    cell.feature = "ship";
+    return { changed: true, blocks: false };
+  }
+
   // A stacking base stretches underneath a lone obstacle. The obstacle stays.
   if (selectedIsBase && isObstacle(cell.feature) && !cell.cover) {
     cell.cover = cell.feature;
@@ -74,7 +102,7 @@ export function applyMapItem(cell, itemId, { toggle = false } = {}) {
     return { changed: true, blocks: true };
   }
 
-  // The same base is already under an obstacle. Leave that merge whole.
+  // The same base is already under a top item. Leave that merge whole.
   if (selectedIsBase && cell.feature === itemId && cell.cover) {
     return { changed: false, blocks: false };
   }
@@ -86,7 +114,13 @@ export function applyMapItem(cell, itemId, { toggle = false } = {}) {
   }
 
   // Another stacking base replaces the base. An obstacle already on top stays.
+  // A chair or bed on a ship does not move onto a carpet, oil slick, or bed.
   if (selectedIsBase && isStackBase(cell.feature) && cell.feature !== itemId) {
+    if (cell.cover && !isObstacle(cell.cover)) {
+      cell.feature = itemId;
+      cell.cover = null;
+      return { changed: true, blocks: false };
+    }
     cell.feature = itemId;
     return { changed: true, blocks: !!cell.cover };
   }
@@ -99,16 +133,17 @@ export function applyMapItem(cell, itemId, { toggle = false } = {}) {
 }
 
 /**
- * Editor erase of a stacked cell. The obstacle comes off first.
- * A later erase, once nothing is on top, removes the stacking base.
- * Chair, car, horse, and a lone obstacle return null so erase can keep
- * clearing marks without removing them.
+ * Editor erase of a stacked cell. The top item comes off first: a chair,
+ * a bed, or an obstacle. A later erase, once nothing is on top, removes
+ * the stacking base. Chair, car, horse, and a lone obstacle return null
+ * so erase can keep clearing marks without removing them.
  */
 export function eraseTopLayer(cell) {
   if (!cell) return null;
   if (cell.cover && isStackBase(cell.feature)) {
+    const removed = isObstacle(cell.cover) ? "obstacle" : "cover";
     cell.cover = null;
-    return "obstacle";
+    return removed;
   }
   if (!cell.cover && isStackBase(cell.feature)) {
     cell.feature = null;
@@ -126,10 +161,16 @@ export function restoreGuestShipCell(cell, layout) {
   cell.cover = layout?.cover ?? null;
 }
 
+function layoutAcceptsGuestShip(feature, cover) {
+  if (cover != null) return false;
+  if (feature == null) return true;
+  return isObstacle(feature) || feature === "chair" || feature === "bed";
+}
+
 /**
- * Guest ships land on an empty cell or under a layout obstacle.
- * They never replace a layout ship, bed, chair, or other layout object.
- * Removing one restores the layout cell, including an obstacle that was on top.
+ * Guest ships land on an empty cell or under a layout chair, bed, or obstacle.
+ * They never replace a layout ship, carpet, car, horse, or a cell that already
+ * has two objects. Removing one restores the layout cell.
  */
 export function applyGuestShipCell(cell, layout, toggle) {
   if (!cell) return false;
@@ -140,23 +181,28 @@ export function applyGuestShipCell(cell, layout, toggle) {
     restoreGuestShipCell(cell, layout);
     return true;
   }
-  if (layoutFeature != null && !isObstacle(layoutFeature)) return false;
-  if (layoutCover != null) return false;
-  if (isObstacle(layoutFeature)) {
+  if (!layoutAcceptsGuestShip(layoutFeature, layoutCover)) return false;
+  if (layoutFeature == null && cell.feature != null) return false;
+  if (layoutFeature == null) {
     cell.feature = "ship";
-    cell.cover = layoutFeature;
+    cell.cover = null;
     return true;
   }
-  if (cell.feature != null) return false;
   cell.feature = "ship";
-  cell.cover = null;
+  cell.cover = layoutFeature;
   return true;
+}
+
+function layerRank(id) {
+  if (id === "ship") return 0;
+  if (isStackBase(id) || id === "chair") return 1;
+  return 2;
 }
 
 export function compareStackedObjects(a, b) {
   if (a.r !== b.r) return a.r - b.r;
   if (a.c !== b.c) return a.c - b.c;
-  return (isStackBase(a.id) ? 0 : 1) - (isStackBase(b.id) ? 0 : 1);
+  return layerRank(a.id) - layerRank(b.id);
 }
 
 /** Collapse a list of { r, c, id } using the same place rules as the editor. */

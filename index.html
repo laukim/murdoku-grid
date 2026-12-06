@@ -1001,6 +1001,20 @@
       height: calc(var(--cell-size) * 0.72);
     }
 
+    .cell.stacked-cell .map-feature-stretch.map-feature-cover svg {
+      width: 88%;
+      height: 88%;
+    }
+
+    .cell.stacked-open {
+      cursor: pointer;
+    }
+
+    .cell.stacked-open .map-feature-cover.is-underlay,
+    .cell.stacked-open .map-feature-underlay.map-feature-cover {
+      opacity: 0.35;
+    }
+
     .cell.user-blocked .x-overlay {
       color: #888;
       font-weight: 500;
@@ -1103,11 +1117,11 @@
         <p class="sidebar-note">Room walls: click for wall, window, or open. Drag draws or clears.</p>
 
         <h2>Furniture</h2>
-        <p class="sidebar-note">People can be placed here. A ship, bed, carpet, or oil slick stays one drawing when an obstacle sits on a cell. Erase takes that obstacle off first.</p>
+        <p class="sidebar-note">People can be placed here, including on a chair or bed that sits on a ship. The ship drawing stays whole. Erase takes the chair, bed, or obstacle off first.</p>
         <div class="map-picker" id="furniturePicker"></div>
 
         <h2>Obstacles</h2>
-        <p class="sidebar-note">Blocks placement. On a ship, bed, carpet, or oil slick, the obstacle sits on top of that cell.</p>
+        <p class="sidebar-note">Blocks placement. On a ship, bed, carpet, or oil slick, the obstacle sits on top of that cell and blocks it.</p>
         <div class="map-picker" id="obstaclePicker"></div>
         <p class="hint">The letter on each item selects it. <kbd>E</kbd> erase · <kbd>X</kbd> mark X · <kbd>1</kbd>–<kbd>9</kbd> by order</p>
       </div>
@@ -1121,7 +1135,7 @@
 
       <div id="guestShipTools" hidden>
         <h2>Ship</h2>
-        <p class="sidebar-note">Place a ship on an empty cell, or under an obstacle already on the puzzle. Drag stretches it, including across a room wall. Click a ship you added to remove it. Erase removes that ship and leaves the puzzle’s obstacle. Letter keys still select characters.</p>
+        <p class="sidebar-note">Place a ship on an empty cell, or under a chair, bed, or obstacle already on the puzzle. Drag stretches it, including across a room wall. Click a ship you added to remove it. Erase removes that ship and leaves the puzzle’s chair, bed, or obstacle. Letter keys still select characters.</p>
         <div class="map-picker">
           <button type="button" class="map-item-btn" id="guestShipBtn" aria-pressed="false">Ship</button>
         </div>
@@ -1132,11 +1146,13 @@
         <button class="tool-btn" data-mode="x">Mark X</button>
         <button class="tool-btn" data-mode="erase">Erase</button>
         <button id="undoBtn">Undo</button>
+        <button id="redoBtn">Redo</button>
         <button id="clearBtn">Clear all</button>
       </div>
 
       <p class="hint">Click = pencil · Long-press = place · Drag = mark cells<br>
         <span class="play-key-hint">Play: <kbd>A</kbd>–<kbd>Z</kbd> select a character · <kbd>X</kbd> mark X · <kbd>E</kbd> erase<br></span>
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo<br>
         <kbd>←</kbd> <kbd>→</kbd> previous / next puzzle</p>
     </aside>
 
@@ -1210,6 +1226,7 @@
       paintPlan,
       restoreGuestShipCell,
     } from "./js/object-stack.js";
+    import { shipHullMarkup } from "./js/ship-hull.js";
 
     /** @typedef {'pencil'|'map'|'x'|'erase'} ToolMode */
 
@@ -1467,14 +1484,15 @@
      * - pencil: Set of char indices marked as candidates
      * - blocked: user-marked X — no one can be placed here
      * - feature: the only object, or the stacking base when cover is set
-     * - cover: one obstacle on a ship, bed, carpet, or oil slick, or null
+     * - cover: one obstacle on a ship, bed, carpet, or oil slick, or a chair
+     *   or bed on a ship, or null
      */
     /** @type {{ confirmed: (number|null)[], pencil: Set<number>[], blocked: boolean, feature: string|null, cover: string|null }[]} */
     let board = [];
     /**
      * Objects from the shared layout, before this account's ships.
      * A guest ship is a ship here whose layout feature is not already a ship.
-     * It may sit under a layout obstacle stored in layoutCovers.
+     * It may sit under a layout chair, bed, or obstacle stored in layoutCovers.
      * @type {(string|null)[][]}
      */
     let layoutFeatures = [];
@@ -1482,6 +1500,8 @@
     let layoutCovers = [];
     /** @type {typeof board[]} */
     let history = [];
+    /** @type {typeof history} */
+    let redoStack = [];
     /** @type {Set<string>} keys like "h,r,c" or "v,r,c" */
     let roomEdges = new Set();
     /** @type {Set<string>} same keys as walls; a window is not also a solid wall */
@@ -1530,6 +1550,7 @@
       rowLabels: document.getElementById('rowLabels'),
       colLabels: document.getElementById('colLabels'),
       undoBtn: document.getElementById('undoBtn'),
+      redoBtn: document.getElementById('redoBtn'),
       clearBtn: document.getElementById('clearBtn'),
       signInBtn: document.getElementById('signInBtn'),
       googleButtonSlot: document.getElementById('googleButtonSlot'),
@@ -1587,18 +1608,40 @@
       );
     }
 
-    function pushHistory() {
-      history.push(snapshotState());
-      if (history.length > 100) history.shift();
+    function clearHistory() {
+      history = [];
+      redoStack = [];
     }
 
-    function undo() {
-      if (!history.length) return;
-      restoreSnapshot(history.pop());
+    function pushUndo(snap, clearRedo = true) {
+      history.push(snap);
+      if (history.length > 100) history.shift();
+      if (clearRedo) redoStack = [];
+    }
+
+    function pushHistory() {
+      pushUndo(snapshotState());
+    }
+
+    function renderAfterHistory() {
       renderGrid();
       renderRoomEdges();
       renderCharList();
       noteSolveEdit();
+    }
+
+    function undo() {
+      if (!history.length) return;
+      redoStack.push(snapshotState());
+      restoreSnapshot(history.pop());
+      renderAfterHistory();
+    }
+
+    function redo() {
+      if (!redoStack.length) return;
+      pushUndo(snapshotState(), false);
+      restoreSnapshot(redoStack.pop());
+      renderAfterHistory();
     }
 
     function charColor(i) {
@@ -1621,8 +1664,9 @@
     function featureNeighbors(r, c, id) {
       // Open cell edges join a stretchable item. A wall or window does not.
       // Placement is separate and can still cross that border, as a bed does.
-      // Cover counts as the same item, so an obstacle on a base does not
-      // split that base, and a covered run still meets its neighbors.
+      // Cover counts as the same item, so a chair, bed, or obstacle on a
+      // base does not split that base, and a covered run still meets its
+      // neighbors. A bed cover also joins neighboring bed cells.
       const horizontalOnly = id === 'car';
       const has = (rr, cc) => cellShowsItem(board[rr][cc], id);
       return {
@@ -1823,17 +1867,40 @@
       return `<path d="${d}" fill="none"/>`;
     }
 
-    function shipSvg(n) {
-      // A one-cell ship is the approved icon. A longer ship keeps that hull:
-      // rounded ends, one thwart on the leading cell, slats in the end bays.
-      // Neighbors come from featureNeighbors, same as bed.
+    function shipComponentCells(r, c) {
+      const cells = new Set();
+      const stack = [[r, c]];
+      cells.add(`${r},${c}`);
+      while (stack.length) {
+        const [y, x] = stack.pop();
+        const n = featureNeighbors(y, x, 'ship');
+        const next = [];
+        if (n.left) next.push([y, x - 1]);
+        if (n.right) next.push([y, x + 1]);
+        if (n.up) next.push([y - 1, x]);
+        if (n.down) next.push([y + 1, x]);
+        for (const [ny, nx] of next) {
+          const key = `${ny},${nx}`;
+          if (cells.has(key)) continue;
+          cells.add(key);
+          stack.push([ny, nx]);
+        }
+      }
+      return cells;
+    }
+
+    function shipSvg(n, r, c) {
+      // A one-cell ship is the approved icon. A straight row or column keeps
+      // rounded ends. Any wider block is one hull: bows on the short ends,
+      // and a covered cell stays part of that hull. Neighbors come from
+      // featureNeighbors, same as bed, so a wall or window still splits it.
       if (!n.left && !n.right && !n.up && !n.down) return getMapItem('ship').svg;
 
       const hRun = (n.left || n.right) && !n.up && !n.down;
       const vRun = (n.up || n.down) && !n.left && !n.right;
       if (hRun) return shipRunSvg(n, false);
       if (vRun) return shipRunSvg(n, true);
-      return shipCornerSvg(n);
+      return shipHullMarkup(shipComponentCells(r, c), r, c);
     }
 
     function shipRunSvg(n, vertical) {
@@ -1882,23 +1949,10 @@
       return `<svg viewBox="0 0 24 24">${parts.join('')}</svg>`;
     }
 
-    function shipCornerSvg(n) {
-      const x0 = n.left ? 0 : 5.5;
-      const y0 = n.up ? 0 : 5.5;
-      const x1 = n.right ? 24 : 18.5;
-      const y1 = n.down ? 24 : 18.5;
-      const parts = [];
-      if (!n.up) parts.push(`<path d="M${x0} ${y0}H${x1}"/>`);
-      if (!n.down) parts.push(`<path d="M${x0} ${y1}H${x1}"/>`);
-      if (!n.left) parts.push(`<path d="M${x0} ${y0}V${y1}"/>`);
-      if (!n.right) parts.push(`<path d="M${x1} ${y0}V${y1}"/>`);
-      return `<svg viewBox="0 0 24 24">${parts.join('')}</svg>`;
-    }
-
-    function stretchSvgForCell(itemId, neighbors) {
+    function stretchSvgForCell(itemId, neighbors, r, c) {
       if (itemId === 'table') return tableSvg(neighbors);
       if (itemId === 'bed') return bedSvg(neighbors);
-      if (itemId === 'ship') return shipSvg(neighbors);
+      if (itemId === 'ship') return shipSvg(neighbors, r, c);
       if (itemId === 'car') return carSvg(neighbors);
       if (itemId === 'carpet') return carpetSvg(neighbors);
       if (itemId === 'oil-slick') return oilSlickSvg(neighbors);
@@ -1913,7 +1967,7 @@
       if (stretchable) {
         const neighbors = featureNeighbors(cellR, cellC, itemId);
         icon.className = 'map-feature-stretch' + (underlay ? ' is-underlay' : '');
-        icon.innerHTML = stretchSvgForCell(itemId, neighbors);
+        icon.innerHTML = stretchSvgForCell(itemId, neighbors, cellR, cellC);
       } else {
         icon.className = underlay ? 'map-feature-underlay' : 'map-feature-icon';
         if (item.gridScale) icon.style.setProperty('--feature-scale', String(item.gridScale));
@@ -2137,8 +2191,7 @@
 
     function ensureGestureHistory(before) {
       if (!gesture || gesture.historyPushed) return;
-      history.push(before);
-      if (history.length > 100) history.shift();
+      pushUndo(before);
       gesture.historyPushed = true;
     }
 
@@ -2167,8 +2220,9 @@
       if (action === 'erase') {
         let changed = false;
         if (canEditLayout()) {
-          // Obstacle first, then the stacking base. A base that still has
-          // pencil marks, a person, or an X keeps today's mark erase.
+          // Chair, bed, or obstacle first, then the stacking base. A base
+          // that still has pencil marks, a person, or an X keeps today's
+          // mark erase.
           if (cell.cover && isStackBase(cell.feature)) {
             eraseTopLayer(cell);
             return true;
@@ -2294,7 +2348,7 @@
       layoutCovers = board.map((row) => row.map((cell) => cell.cover || null));
     }
 
-    /** Guest ships land on empty cells or under a layout obstacle. */
+    /** Guest ships land on empty cells or under a layout chair, bed, or obstacle. */
     function applyGuestShip(r, c, toggle) {
       return applyGuestShipCell(board[r][c], layoutCellAt(r, c), toggle);
     }
@@ -2636,7 +2690,7 @@
       applyRoomWallClasses(div, r, c);
 
       const plan = paintPlan(cell);
-      if (plan.kind === 'stack') {
+      if (plan.kind === 'stack' && plan.blocked) {
         div.classList.add('furniture-cell', 'stacked-cell');
         if (plan.base === 'carpet') div.classList.add('carpet-cell');
         if (plan.base === 'oil-slick') div.classList.add('oil-slick-cell');
@@ -2645,7 +2699,7 @@
         return div;
       }
 
-      const isFurniture = plan.kind === 'furniture';
+      const isFurniture = plan.kind === 'furniture' || plan.kind === 'stack';
       const isBlocking = plan.kind === 'obstacle';
       const isCarpet = cell.feature === 'carpet';
       const isCar = cell.feature === 'car';
@@ -2659,13 +2713,24 @@
 
       if (isFurniture) {
         div.classList.add('furniture-cell');
+        if (plan.kind === 'stack') div.classList.add('stacked-cell', 'stacked-open');
         if (isCarpet) div.classList.add('carpet-cell');
         if (isCar) div.classList.add('car-cell');
         if (isOilSlick) div.classList.add('oil-slick-cell');
       }
 
+      const paintFurniture = (underlay) => {
+        if (!isFurniture) return;
+        if (plan.kind === 'stack') {
+          appendMapItemIcon(div, cell.feature, underlay, r, c);
+          appendMapItemIcon(div, cell.cover, underlay, r, c, true);
+          return;
+        }
+        appendMapItemIcon(div, cell.feature, underlay, r, c);
+      };
+
       if (cell.confirmed !== null) {
-        if (isFurniture) appendMapItemIcon(div, cell.feature, true, r, c);
+        paintFurniture(true);
         div.classList.add('has-confirmed');
         const span = document.createElement('span');
         span.className = 'confirmed';
@@ -2673,7 +2738,7 @@
         span.style.color = charColor(cell.confirmed);
         div.appendChild(span);
       } else if (cell.blocked || isRowColBlocked(r, c)) {
-        if (isFurniture) appendMapItemIcon(div, cell.feature, true, r, c);
+        paintFurniture(true);
         if (cell.blocked) div.classList.add('user-blocked');
         if (isRowColBlocked(r, c)) div.classList.add('row-col-blocked');
         const x = document.createElement('span');
@@ -2681,7 +2746,7 @@
         x.textContent = '×';
         div.appendChild(x);
       } else if (cell.pencil.size > 0) {
-        if (isFurniture) appendMapItemIcon(div, cell.feature, true, r, c);
+        paintFurniture(true);
         const marks = document.createElement('div');
         marks.className = 'marks';
         const n = characters.length;
@@ -2699,8 +2764,8 @@
           marks.appendChild(m);
         }
         div.appendChild(marks);
-      } else if (isFurniture) {
-        appendMapItemIcon(div, cell.feature, false, r, c);
+      } else {
+        paintFurniture(false);
       }
 
       return div;
@@ -2893,12 +2958,14 @@
       if (!hit) return;
       e.preventDefault();
       endGesture();
+      const redoBefore = redoStack;
       pushHistory();
       if (applyCellAction(hit.r, hit.c, 'x-toggle')) {
         refreshCell(hit.r, hit.c);
         noteSolveEdit();
       } else {
         history.pop();
+        redoStack = redoBefore;
       }
     }
 
@@ -3028,7 +3095,7 @@
       layoutCovers = board.map((row) => row.map(() => null));
       roomEdges = new Set();
       windowEdges = new Set();
-      history = [];
+      clearHistory();
       selectedChar = 0;
       mode = 'pencil';
       loadedLayoutId = null;
@@ -3532,7 +3599,7 @@
       windowEdges = new Set(layout.windows || []);
       roomEdges = new Set((layout.walls || []).filter((key) => !windowEdges.has(key)));
       captureLayoutFeatures();
-      history = [];
+      clearHistory();
       selectedChar = 0;
       mode = 'pencil';
       loadedLayoutId = layout.id || null;
@@ -3563,7 +3630,7 @@
         cell.blocked = !!mark.blocked && confirmed == null;
         cell.pencil = confirmed == null && !cell.blocked ? new Set(mark.pencil || []) : new Set();
       }
-      history = [];
+      clearHistory();
       renderGrid();
       renderCharList();
     }
@@ -3813,6 +3880,7 @@
     els.nextPuzzleBtn.addEventListener('click', () => withStatus(() => stepPuzzle(1)));
     bootAccount();
     els.undoBtn.addEventListener('click', undo);
+    els.redoBtn.addEventListener('click', redo);
     els.clearBtn.addEventListener('click', () => {
       if (!confirm('Clear all marks and placements?')) return;
       pushHistory();
@@ -3850,10 +3918,20 @@
       if (!gridReady()) return;
       if (isTypingTarget(e.target)) return;
 
-      if (e.key === 'z' && (e.metaKey || e.ctrlKey) && !e.altKey) {
-        e.preventDefault();
-        undo();
-        return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        // Shift+Z and Y are redo. Y alone still selects Horse for an editor,
+        // so the modifier is handled before the bare-letter path.
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          undo();
+          return;
+        }
+        if ((key === 'z' && e.shiftKey) || key === 'y') {
+          e.preventDefault();
+          redo();
+          return;
+        }
       }
 
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.repeat) {
