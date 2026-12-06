@@ -1,4 +1,5 @@
 import { parseBoardPaste } from "./board-convert.js";
+import { mergeObjectList } from "./js/object-stack.js";
 
 /**
  * Convert a local playground-style layout file into the grid helper's
@@ -304,17 +305,17 @@ function defaultCharacters(width, height) {
 }
 
 function readObjects(source, width, height) {
-  const byCell = new Map();
+  const items = [];
   const grid = source.obstacleMap ?? source.objectMap;
-  if (grid != null) placeObjectGrid(grid, width, height, byCell);
+  if (grid != null) placeObjectGrid(grid, width, height, items);
   for (const key of ["obstacles", "objects", "features"]) {
     if (source[key] == null) continue;
     if (!Array.isArray(source[key])) throw new Error("Objects must be an array");
-    if (isObjectGrid(source[key], height)) placeObjectGrid(source[key], width, height, byCell);
-    else for (const item of source[key]) placeObject(item, width, height, byCell);
+    if (isObjectGrid(source[key], height)) placeObjectGrid(source[key], width, height, items);
+    else for (const item of source[key]) items.push(placeObject(item, width, height));
   }
-  if (byCell.size > width * height) throw new Error("Too many objects");
-  return [...byCell.values()].sort((a, b) => a.r - b.r || a.c - b.c);
+  if (items.length > width * height * 2) throw new Error("Too many objects");
+  return mergeObjectList(items);
 }
 
 function isObjectGrid(raw, height) {
@@ -322,7 +323,7 @@ function isObjectGrid(raw, height) {
   return raw.every((row) => Array.isArray(row) || typeof row === "string");
 }
 
-function placeObjectGrid(grid, width, height, byCell) {
+function placeObjectGrid(grid, width, height, items) {
   if (!Array.isArray(grid) || grid.length !== height) throw new Error("Obstacle grid must have one row per grid row");
   grid.forEach((row, r) => {
     let cells = row;
@@ -335,19 +336,18 @@ function placeObjectGrid(grid, width, height, byCell) {
     cells.forEach((cell, c) => {
       if (cell == null || cell === "" || cell === "-" || cell === ".") return;
       if (typeof cell !== "string") throw new Error("Obstacle grid cells must be an id or blank");
-      byCell.set(`${r},${c}`, { r, c, id: objectId(cell) });
+      items.push({ r, c, id: objectId(cell) });
     });
   });
 }
 
-function placeObject(item, width, height, byCell) {
+function placeObject(item, width, height) {
   if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("Invalid object");
   const r = asInt(item.r ?? item.row ?? item.y);
   const c = asInt(item.c ?? item.col ?? item.column ?? item.x);
   if (r == null || c == null) throw new Error("Invalid object cell");
   if (r < 0 || c < 0 || r >= height || c >= width) throw new Error(`Object at row ${r}, column ${c} is outside the grid`);
-  const id = objectId(item.id ?? item.type ?? item.kind);
-  byCell.set(`${r},${c}`, { r, c, id });
+  return { r, c, id: objectId(item.id ?? item.type ?? item.kind) };
 }
 
 function objectId(raw) {
