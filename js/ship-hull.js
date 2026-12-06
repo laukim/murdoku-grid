@@ -1,7 +1,11 @@
 /**
  * Hull for a ship that is more than a single row or column.
- * A filled rectangle is one capsule: semicircle bows on the short ends,
- * wider-than-tall (and square) bow left and right, taller bows top and bottom.
+ * A filled rectangle whose short side is two cells is one capsule: semicircle
+ * bows on the short ends. Wider-than-tall (and square) bow left and right;
+ * taller bows top and bottom.
+ * A thicker rectangle uses that same corner radius, so the outline is a
+ * rounded rectangle and the border runs across every cell instead of cutting
+ * inside the end columns as a full-short-side semicircle.
  * Any other connected shape keeps one outline and rounds convex outer corners.
  * Coordinates are absolute grid pixels, 24 per cell. Each cell draws the
  * part of that hull that falls inside it, so neighboring cells meet on the edge.
@@ -11,6 +15,9 @@ const CELL = 24;
 const INSET = 5.5;
 const TIP = 2.5;
 const CORNER_RADIUS = 12;
+// Semicircle radius of a two-cell side. Thicker hulls keep this corner
+// instead of growing a bow that never reaches the end cells.
+const BOW_LIMIT = CELL - INSET;
 
 function num(v) {
   const n = Math.round(v * 100) / 100;
@@ -150,22 +157,9 @@ function pushArc(pts, cx, cy, radius, a0, a1) {
   pts.push(...sampled);
 }
 
-function stadiumPieces(bounds) {
-  const { minR, minC, width, height } = bounds;
-  const horizontal = width >= height;
-  const ox = minC * CELL;
-  const oy = minR * CELL;
-  const span = horizontal ? height : width;
-  const along = horizontal ? width : height;
-  const outer = span * CELL;
-  const long = along * CELL;
-  const radius = (outer - INSET * 2) / 2;
-  const mid = (horizontal ? oy : ox) + outer / 2;
-  const dia0 = (horizontal ? ox : oy) + TIP + radius;
-  const tip1 = (horizontal ? ox : oy) + long - TIP;
+function capsuleOutline(horizontal, radius, rail0, rail1, tip0, tip1, mid) {
+  const dia0 = tip0 + radius;
   const dia1 = tip1 - radius;
-  const rail0 = (horizontal ? oy : ox) + INSET;
-  const rail1 = (horizontal ? oy : ox) + outer - INSET;
   const pts = [];
   if (horizontal) {
     pts.push([dia0, rail0]);
@@ -180,6 +174,58 @@ function stadiumPieces(bounds) {
     pts.push([rail1, dia0]);
     pushArc(pts, mid, dia0, radius, 0, -Math.PI);
   }
+  return pts;
+}
+
+function roundedOutline(horizontal, radius, rail0, rail1, tip0, tip1) {
+  const along0 = tip0 + radius;
+  const along1 = tip1 - radius;
+  const cross0 = rail0 + radius;
+  const cross1 = rail1 - radius;
+  const pts = [];
+  if (horizontal) {
+    pts.push([along0, rail0]);
+    pts.push([along1, rail0]);
+    pushArc(pts, along1, cross0, radius, -Math.PI / 2, 0);
+    pts.push([tip1, cross1]);
+    pushArc(pts, along1, cross1, radius, 0, Math.PI / 2);
+    pts.push([along0, rail1]);
+    pushArc(pts, along0, cross1, radius, Math.PI / 2, Math.PI);
+    pts.push([tip0, cross0]);
+    pushArc(pts, along0, cross0, radius, Math.PI, Math.PI * 3 / 2);
+  } else {
+    pts.push([rail0, along0]);
+    pts.push([rail0, along1]);
+    pushArc(pts, cross0, along1, radius, Math.PI, Math.PI / 2);
+    pts.push([cross1, tip1]);
+    pushArc(pts, cross1, along1, radius, Math.PI / 2, 0);
+    pts.push([rail1, along0]);
+    pushArc(pts, cross1, along0, radius, 0, -Math.PI / 2);
+    pts.push([cross0, tip0]);
+    pushArc(pts, cross0, along0, radius, -Math.PI / 2, -Math.PI);
+  }
+  return pts;
+}
+
+function stadiumPieces(bounds) {
+  const { minR, minC, width, height } = bounds;
+  const horizontal = width >= height;
+  const ox = minC * CELL;
+  const oy = minR * CELL;
+  const span = horizontal ? height : width;
+  const along = horizontal ? width : height;
+  const outer = span * CELL;
+  const long = along * CELL;
+  const fullRadius = (outer - INSET * 2) / 2;
+  const radius = Math.min(fullRadius, BOW_LIMIT);
+  const mid = (horizontal ? oy : ox) + outer / 2;
+  const tip0 = (horizontal ? ox : oy) + TIP;
+  const tip1 = (horizontal ? ox : oy) + long - TIP;
+  const rail0 = (horizontal ? oy : ox) + INSET;
+  const rail1 = (horizontal ? oy : ox) + outer - INSET;
+  const pts = radius < fullRadius - 1e-6
+    ? roundedOutline(horizontal, radius, rail0, rail1, tip0, tip1)
+    : capsuleOutline(horizontal, radius, rail0, rail1, tip0, tip1, mid);
   pts.push(pts[0]);
 
   const scale = radius / 6.5;
