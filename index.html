@@ -198,6 +198,7 @@
     #progressWrites[hidden],
     #layoutTools[hidden],
     #mapLegend[hidden],
+    #guestShipTools[hidden],
     #setupPanel[hidden],
     #importPanel[hidden] {
       display: none !important;
@@ -1099,6 +1100,14 @@
         <div class="map-picker map-legend" id="obstacleLegend"></div>
       </div>
 
+      <div id="guestShipTools" hidden>
+        <h2>Ship</h2>
+        <p class="sidebar-note">Place a ship on empty cells. Drag to stretch it across cells, including across a room wall. Click a ship you added to remove it. Letter keys still select characters.</p>
+        <div class="map-picker">
+          <button type="button" class="map-item-btn" id="guestShipBtn" aria-pressed="false">Ship</button>
+        </div>
+      </div>
+
       <h2>Tools</h2>
       <div class="tools">
         <button class="tool-btn" data-mode="x">Mark X</button>
@@ -1156,7 +1165,7 @@
       </div>
       <div id="progressWrites" hidden>
         <button type="button" id="saveProgressBtn">Save progress</button>
-        <p class="progress-note">Saves your pencil marks, placements, and X cells for this puzzle on your account. Edits save automatically. The shared puzzle layout stays unchanged.</p>
+        <p class="progress-note">Saves your pencil marks, placements, X cells, and ships for this puzzle on your account. Edits save automatically. The shared puzzle layout stays unchanged.</p>
       </div>
       <button type="button" id="refreshLayoutsBtn">Refresh</button>
     </div>
@@ -1188,6 +1197,10 @@
     // (woods — T, R, and E are taken) and Other is M (miscellaneous).
     // Horse is Y (pony — H is Chair). Crate is N (carton — C, R, A, T, and
     // E are taken). Bush is F (foliage — B, U, S, and H are taken).
+    // Ship is L (longboat — S is Shelf). Barrel is Q (B is Bed, A is Car,
+    // R is Rubble, E is Erase, and L is Ship). Those letters are for
+    // library editors in map-edit mode. Guests keep character letters and
+    // use the Ship button instead.
     const FURNITURE_ITEMS = [
       {
         id: 'chair',
@@ -1241,6 +1254,15 @@
         blocksPlacement: false,
         gridScale: 0.72,
         svg: '<svg viewBox="0 0 24 24"><path d="M6.9 7.5 6.45 4.7 8.35 7.15"/><path d="M3.45 8.85C3.7 7.85 4.7 7.2 5.7 7.2C6.45 7.15 7.15 7.45 7.4 7.9C8.6 8.7 9.55 9.65 10.4 10.5C12.9 10.15 15.55 10.15 17.65 10.75C18.75 11.2 18.95 12.35 18.5 13.35"/><path d="M3.45 8.85C3.2 9.45 3.3 10.25 4.05 10.55C4.95 10.95 5.85 10.55 6.55 10.2C7.25 10.7 8.2 12.7 9.2 14.45C11.4 14.95 13.85 15 16.15 14.65C17.15 14.6 18.05 14.15 18.5 13.35"/><path d="M18.5 11.8C19.85 12.5 20.55 14.9 19.65 17.65"/><path d="M9.3 14.45 8.95 20.2"/><path d="M11.25 14.5 11.8 20.2"/><path d="M15.45 14.6 15 20.2"/><path d="M17.05 14.5 17.7 20.2"/></svg>',
+      },
+      {
+        id: 'ship',
+        label: 'Ship',
+        shortcut: 'L',
+        category: 'furniture',
+        blocksPlacement: false,
+        stretchable: true,
+        svg: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="6.5"/><path d="M12 6.8v10.4"/><path d="M4.8 9.5h4"/><path d="M4.8 12h4"/><path d="M4.8 14.5h4"/><path d="M15.2 9.5h4"/><path d="M15.2 12h4"/><path d="M15.2 14.5h4"/></svg>',
       },
     ];
 
@@ -1338,6 +1360,13 @@
         svg: '<svg viewBox="0 0 24 24"><path d="M6.85 10.25 7.4 7.15 8.45 10.1"/><path d="M2.45 12.25 2.45 13.9"/><path d="M2.45 12.25C4.2 11.85 5.6 10.7 6.9 10.2C7.4 10.15 7.8 10.4 8.0 10.8C8.6 9.2 9.5 8.25 10.55 8.3C12.6 8.85 15.0 10.15 17.2 11.6C17.95 12.1 18.2 13.0 17.85 13.85"/><path d="M2.45 13.9C4.1 14.05 5.5 13.8 6.75 13.7C7.55 14.55 8.4 16.15 9.35 16.45C11.5 16.8 14.1 16.6 15.95 16.15C16.95 15.75 17.55 14.7 17.85 13.85"/><path d="M3.85 14.05 2.7 15.3"/><path d="M10.0 8.3 9.65 6.75"/><path d="M11.5 8.55 11.25 7.0"/><path d="M17.25 11.85C18.3 11.45 19.05 12.6 18.5 14.1"/><path d="M9.35 16.45 9.0 20.2"/><path d="M11.05 16.6 11.5 20.2"/><path d="M14.15 16.5 13.8 20.2"/><path d="M15.95 16.15 16.45 20.2"/></svg>',
       },
       {
+        id: 'barrel',
+        label: 'Barrel',
+        shortcut: 'Q',
+        category: 'obstacle',
+        svg: '<svg viewBox="0 0 24 24"><path d="M7.5 6.2C7.5 4.8 9.5 3.8 12 3.8s4.5 1 4.5 2.4v11.2c0 1.4-2 2.4-4.5 2.4s-4.5-1-4.5-2.4V6.2z"/><path d="M7.5 6.2C7.5 7.4 9.5 8.2 12 8.2s4.5-.8 4.5-2"/><path d="M7.5 10.2h9"/><path d="M7.5 15h9"/><path d="M9.5 6.6v10.6"/><path d="M12 4.6v13.4"/><path d="M14.5 6.6v10.6"/></svg>',
+      },
+      {
         id: 'other',
         label: 'Other',
         shortcut: 'M',
@@ -1410,6 +1439,12 @@
      */
     /** @type {{ confirmed: (number|null)[], pencil: Set<number>[], blocked: boolean, feature: string|null }[]} */
     let board = [];
+    /**
+     * Features from the shared layout, before this account's ships.
+     * Guest ships are the cells that are ships here and empty in this grid.
+     * @type {(string|null)[][]}
+     */
+    let layoutFeatures = [];
     /** @type {typeof board[]} */
     let history = [];
     /** @type {Set<string>} keys like "h,r,c" or "v,r,c" */
@@ -1452,6 +1487,8 @@
       obstaclePicker: document.getElementById('obstaclePicker'),
       furnitureLegend: document.getElementById('furnitureLegend'),
       obstacleLegend: document.getElementById('obstacleLegend'),
+      guestShipTools: document.getElementById('guestShipTools'),
+      guestShipBtn: document.getElementById('guestShipBtn'),
       grid: document.getElementById('grid'),
       gridStack: document.getElementById('gridStack'),
       roomEdgesLayer: document.getElementById('roomEdges'),
@@ -1550,6 +1587,8 @@
     }
 
     function featureNeighbors(r, c, id) {
+      // Open cell edges join a stretchable item. A wall or window does not.
+      // Placement is separate and can still cross that border, as a bed does.
       const horizontalOnly = id === 'car';
       return {
         left: c > 0 && board[r][c - 1].feature === id && !edgeClosed(`v,${r},${c - 1}`),
@@ -1749,9 +1788,82 @@
       return `<path d="${d}" fill="none"/>`;
     }
 
+    function shipSvg(n) {
+      // A one-cell ship is the approved icon. A longer ship keeps that hull:
+      // rounded ends, one thwart on the leading cell, slats in the end bays.
+      // Neighbors come from featureNeighbors, same as bed.
+      if (!n.left && !n.right && !n.up && !n.down) return getMapItem('ship').svg;
+
+      const hRun = (n.left || n.right) && !n.up && !n.down;
+      const vRun = (n.up || n.down) && !n.left && !n.right;
+      if (hRun) return shipRunSvg(n, false);
+      if (vRun) return shipRunSvg(n, true);
+      return shipCornerSvg(n);
+    }
+
+    function shipRunSvg(n, vertical) {
+      const parts = [];
+      if (!vertical) {
+        const top = 5.5;
+        const bot = 18.5;
+        const x0 = n.left ? 0 : 9;
+        const x1 = n.right ? 24 : 15;
+        parts.push(`<path d="M${x0} ${top}H${x1}"/>`);
+        parts.push(`<path d="M${x0} ${bot}H${x1}"/>`);
+        if (!n.left) parts.push(`<path d="M9 ${top}A6.5 6.5 0 0 0 9 ${bot}"/>`);
+        if (!n.right) parts.push(`<path d="M15 ${top}A6.5 6.5 0 0 1 15 ${bot}"/>`);
+        if (!n.left) {
+          parts.push('<path d="M4.8 9.5h4"/>');
+          parts.push('<path d="M4.8 12h4"/>');
+          parts.push('<path d="M4.8 14.5h4"/>');
+        }
+        if (!n.right) {
+          parts.push('<path d="M15.2 9.5h4"/>');
+          parts.push('<path d="M15.2 12h4"/>');
+          parts.push('<path d="M15.2 14.5h4"/>');
+        }
+        if (!n.left && n.right) parts.push('<path d="M22.5 6.8v10.4"/>');
+      } else {
+        const left = 5.5;
+        const right = 18.5;
+        const y0 = n.up ? 0 : 9;
+        const y1 = n.down ? 24 : 15;
+        parts.push(`<path d="M${left} ${y0}V${y1}"/>`);
+        parts.push(`<path d="M${right} ${y0}V${y1}"/>`);
+        if (!n.up) parts.push(`<path d="M${left} 9A6.5 6.5 0 0 1 ${right} 9"/>`);
+        if (!n.down) parts.push(`<path d="M${left} 15A6.5 6.5 0 0 0 ${right} 15"/>`);
+        if (!n.up) {
+          parts.push('<path d="M9.5 4.8v4"/>');
+          parts.push('<path d="M12 4.8v4"/>');
+          parts.push('<path d="M14.5 4.8v4"/>');
+        }
+        if (!n.down) {
+          parts.push('<path d="M9.5 15.2v4"/>');
+          parts.push('<path d="M12 15.2v4"/>');
+          parts.push('<path d="M14.5 15.2v4"/>');
+        }
+        if (!n.up && n.down) parts.push('<path d="M6.8 22.5h10.4"/>');
+      }
+      return `<svg viewBox="0 0 24 24">${parts.join('')}</svg>`;
+    }
+
+    function shipCornerSvg(n) {
+      const x0 = n.left ? 0 : 5.5;
+      const y0 = n.up ? 0 : 5.5;
+      const x1 = n.right ? 24 : 18.5;
+      const y1 = n.down ? 24 : 18.5;
+      const parts = [];
+      if (!n.up) parts.push(`<path d="M${x0} ${y0}H${x1}"/>`);
+      if (!n.down) parts.push(`<path d="M${x0} ${y1}H${x1}"/>`);
+      if (!n.left) parts.push(`<path d="M${x0} ${y0}V${y1}"/>`);
+      if (!n.right) parts.push(`<path d="M${x1} ${y0}V${y1}"/>`);
+      return `<svg viewBox="0 0 24 24">${parts.join('')}</svg>`;
+    }
+
     function stretchSvgForCell(itemId, neighbors) {
       if (itemId === 'table') return tableSvg(neighbors);
       if (itemId === 'bed') return bedSvg(neighbors);
+      if (itemId === 'ship') return shipSvg(neighbors);
       if (itemId === 'car') return carSvg(neighbors);
       if (itemId === 'carpet') return carpetSvg(neighbors);
       if (itemId === 'oil-slick') return oilSlickSvg(neighbors);
@@ -1815,10 +1927,21 @@
       renderLegend(els.obstacleLegend, OBSTACLE_ITEMS);
     }
 
+    function renderGuestShipButton() {
+      const ship = MAP_ITEMS.find((item) => item.id === 'ship');
+      if (!ship || !els.guestShipBtn) return;
+      const on = guestShipMode();
+      els.guestShipBtn.classList.toggle('selected', on);
+      els.guestShipBtn.title = 'Place a ship';
+      els.guestShipBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      els.guestShipBtn.innerHTML = `${ship.svg}<span class="map-item-label"><span class="map-item-name">Ship</span></span>`;
+    }
+
     function renderMapPickers() {
       renderMapPicker(els.furniturePicker, FURNITURE_ITEMS);
       renderMapPicker(els.obstaclePicker, OBSTACLE_ITEMS);
       renderMapLegend();
+      renderGuestShipButton();
     }
 
     function defaultLabels(n) {
@@ -2017,7 +2140,10 @@
       const ci = selectedChar;
 
       if (action === 'map-toggle' || action === 'map-add') {
-        if (!canEditLayout()) return false;
+        if (!canEditLayout()) {
+          if (!guestShipMode()) return false;
+          return applyGuestShip(r, c, action === 'map-toggle');
+        }
       }
 
       if (action === 'map-toggle') {
@@ -2087,6 +2213,77 @@
       if (mode === 'x') return 'x-toggle';
       if (mode === 'erase') return 'erase';
       return 'pencil-toggle';
+    }
+
+    function guestShipMode() {
+      return canSaveProgress() && mode === 'map' && selectedMapItem === 'ship';
+    }
+
+    function toggleGuestShip() {
+      if (!canSaveProgress()) return;
+      if (guestShipMode()) {
+        setMode('pencil');
+        return;
+      }
+      selectedMapItem = 'ship';
+      setMode('map');
+    }
+
+    function layoutFeatureAt(r, c) {
+      const row = layoutFeatures[r];
+      return row ? row[c] : null;
+    }
+
+    function captureLayoutFeatures() {
+      layoutFeatures = board.map((row) => row.map((cell) => cell.feature));
+    }
+
+    /** Guest ships only land on cells the shared layout left empty. */
+    function applyGuestShip(r, c, toggle) {
+      const cell = board[r][c];
+      const base = layoutFeatureAt(r, c);
+      if (cell.feature === 'ship') {
+        if (!toggle || base != null) return false;
+        cell.feature = null;
+        return true;
+      }
+      if (cell.feature != null || base != null) return false;
+      cell.feature = 'ship';
+      return true;
+    }
+
+    function applyGuestShips(ships) {
+      if (layoutFeatures.length !== rows) return;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          board[r][c].feature = layoutFeatures[r][c];
+        }
+      }
+      for (const ship of ships || []) {
+        if (!ship || ship.id !== 'ship') continue;
+        const cell = board[ship.r] && board[ship.r][ship.c];
+        if (!cell || layoutFeatureAt(ship.r, ship.c) != null) continue;
+        cell.feature = 'ship';
+      }
+      renderGrid();
+      renderCharList();
+    }
+
+    function clearGuestShips() {
+      if (layoutFeatures.length !== rows || !gridReady()) return;
+      let changed = false;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (board[r][c].feature === 'ship' && layoutFeatures[r][c] == null) {
+            board[r][c].feature = null;
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        renderGrid();
+        renderCharList();
+      }
     }
 
     function cellKey(r, c) {
@@ -2519,7 +2716,7 @@
 
     function onGridPointerDown(e) {
       if (!gridReady()) return;
-      if (mode === 'map' && !canEditLayout()) return;
+      if (mode === 'map' && !canEditLayout() && !guestShipMode()) return;
       if (e.target.closest('.room-edge')) return;
       if (selectedChar === null && mode !== 'x' && mode !== 'erase' && mode !== 'map') return;
       if (e.button !== 0) return;
@@ -2621,7 +2818,7 @@
       if (changed) {
         refreshAfterInteraction(startR, startC, refreshAction, wasDragging);
         renderCharList();
-        if (mode !== 'map') noteSolveEdit();
+        if (mode !== 'map' || canSaveProgress()) noteSolveEdit();
       }
       layoutLock = false;
     }
@@ -2709,7 +2906,7 @@
     }
 
     function setMode(next) {
-      if (next === 'map' && !canEditLayout()) next = 'pencil';
+      if (next === 'map' && !canEditLayout() && !(canSaveProgress() && selectedMapItem === 'ship')) next = 'pencil';
       mode = next;
       els.workspace.classList.toggle('mode-map', mode === 'map');
       document.querySelectorAll('.tool-btn').forEach(btn => {
@@ -2770,6 +2967,7 @@
       characters = parsedLabels.labels;
       els.labels.value = characters.join(', ');
       board = createEmptyBoard(rows, cols);
+      layoutFeatures = board.map((row) => row.map(() => null));
       roomEdges = new Set();
       windowEdges = new Set();
       history = [];
@@ -2816,23 +3014,26 @@
       els.importPanel.hidden = !editable;
       els.layoutWrites.hidden = !editable;
       els.progressWrites.hidden = !canSaveProgress();
+      els.guestShipTools.hidden = !canSaveProgress();
       if (savedLayouts.length) renderLayoutList(savedLayouts);
       if (!editable) {
         if (wallGesture) {
           endWallGesture();
           unbindWallDocListeners();
         }
-        if (gesture && mode === 'map') {
+        const keepGuestShip = canSaveProgress() && selectedMapItem === 'ship' && mode === 'map';
+        if (gesture && mode === 'map' && !keepGuestShip) {
           endGesture();
           unbindDocPointerListeners();
           layoutLock = false;
         }
-        if (mode === 'map') setMode('pencil');
+        if (mode === 'map' && !keepGuestShip) setMode('pencil');
       }
       if (gridReady()) renderRoomEdges();
     }
 
     function paintSignedOut() {
+      if (canSaveProgress()) clearGuestShips();
       disarmProgressAutosave();
       signedIn = false;
       canUpdateAny = false;
@@ -3052,6 +3253,18 @@
       return marks;
     }
 
+    function collectGuestShips() {
+      const ships = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (board[r][c].feature !== 'ship') continue;
+          if (layoutFeatures[r] && layoutFeatures[r][c] != null) continue;
+          ships.push({ r, c, id: 'ship' });
+        }
+      }
+      return ships;
+    }
+
     function currentLayoutPayload() {
       const objects = [];
       for (let r = 0; r < rows; r++) {
@@ -3258,6 +3471,7 @@
       }
       windowEdges = new Set(layout.windows || []);
       roomEdges = new Set((layout.walls || []).filter((key) => !windowEdges.has(key)));
+      captureLayoutFeatures();
       history = [];
       selectedChar = 0;
       mode = 'pencil';
@@ -3294,12 +3508,12 @@
       renderCharList();
     }
 
-    // Guest solve marks go to /progress only. The body is { marks }.
+    // Guest marks and ships go to /progress only. The body is { marks, ships }.
     // This never updates the shared layout row.
-    async function putSolveProgress(layoutId, marks) {
+    async function putSolveProgress(layoutId, marks, ships) {
       await api(`/api/layouts/${encodeURIComponent(layoutId)}/progress`, {
         method: 'PUT',
-        body: { marks },
+        body: { marks, ships },
         auth: true,
         authMessage: 'Sign in with Google to save progress.',
       });
@@ -3319,13 +3533,14 @@
       if (!progressDirty || !canSaveProgress() || !progressArmedFor || progressArmedFor !== loadedLayoutId) return;
       const layoutId = progressArmedFor;
       const marks = collectMarks();
+      const ships = collectGuestShips();
       progressDirty = false;
       if (progressTimer) {
         clearTimeout(progressTimer);
         progressTimer = 0;
       }
       try {
-        await putSolveProgress(layoutId, marks);
+        await putSolveProgress(layoutId, marks, ships);
       } catch (err) {
         if (progressArmedFor === layoutId && loadedLayoutId === layoutId) progressDirty = true;
         throw err;
@@ -3342,10 +3557,11 @@
         progressTimer = 0;
         if (token !== progressToken || loadedLayoutId !== layoutId || progressArmedFor !== layoutId || !progressDirty) return;
         const marks = collectMarks();
+        const ships = collectGuestShips();
         progressDirty = false;
         withStatus(async () => {
           try {
-            await putSolveProgress(layoutId, marks);
+            await putSolveProgress(layoutId, marks, ships);
           } catch (err) {
             if (progressToken === token && loadedLayoutId === layoutId) progressDirty = true;
             throw err;
@@ -3360,13 +3576,14 @@
       if (!gridReady() || !loadedLayoutId) throw new Error('Open a saved puzzle before saving progress.');
       const layoutId = loadedLayoutId;
       const marks = collectMarks();
+      const ships = collectGuestShips();
       progressDirty = false;
       if (progressTimer) {
         clearTimeout(progressTimer);
         progressTimer = 0;
       }
       try {
-        await putSolveProgress(layoutId, marks);
+        await putSolveProgress(layoutId, marks, ships);
       } catch (err) {
         if (loadedLayoutId === layoutId) progressDirty = true;
         throw err;
@@ -3387,7 +3604,10 @@
         authMessage: 'Sign in with Google to save progress.',
       });
       if (progressToken !== token || loadedLayoutId !== layoutId) return false;
-      if (progress) applyMarks(progress.marks);
+      if (progress) {
+        applyMarks(progress.marks);
+        applyGuestShips(progress.ships || []);
+      }
       progressArmedFor = layoutId;
       progressDirty = false;
       return !!progress;
@@ -3431,6 +3651,7 @@
         if (progressToken !== token || loadedLayoutId !== layout.id) return;
         if (progress) {
           applyMarks(progress.marks);
+          applyGuestShips(progress.ships || []);
           restored = true;
         }
         progressArmedFor = layout.id;
@@ -3517,6 +3738,7 @@
     });
     els.saveLayoutBtn.addEventListener('click', () => withStatus(saveLayout));
     els.saveProgressBtn.addEventListener('click', () => withStatus(saveSolveProgress));
+    els.guestShipBtn.addEventListener('click', toggleGuestShip);
     els.updateLayoutBtn.addEventListener('click', () => withStatus(updateSavedLayout));
     els.refreshLayoutsBtn.addEventListener('click', () => withStatus(() => refreshLayouts()));
     els.librarySearch.addEventListener('input', () => {
@@ -3585,6 +3807,7 @@
       // when the board is still in pencil mode. Furniture and obstacles use
       // their letters; E stays erase and X stays mark X. Unassigned letters
       // do not place characters. Guests and unsigned visitors keep character letters.
+      // The guest Ship control is a button, so L and Q stay character letters here.
       if (canEditLayout()) {
         if (letter === 'e') setMode('erase');
         else if (letter === 'x') setMode('x');

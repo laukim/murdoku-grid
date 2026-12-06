@@ -17,6 +17,7 @@ export const KNOWN_OBJECT_IDS = [
   "car",
   "oil-slick",
   "horse",
+  "ship",
   "table",
   "bookshelf",
   "cash-register",
@@ -30,6 +31,7 @@ export const KNOWN_OBJECT_IDS = [
   "bush",
   "cow",
   "boar",
+  "barrel",
   "other",
 ];
 
