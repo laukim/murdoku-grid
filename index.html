@@ -928,6 +928,25 @@
       stroke-linejoin: round;
     }
 
+    /* Ship runs and hulls are drawn in a 24×24 viewBox that meets the next
+       cell at 0 and 24. Size them to the border box so that edge is the
+       shared grid line. Beds, carpets, cars, and oil slicks stay at 88%.
+       A one-cell ship has no ship-span class, so its icon size stays put. */
+    .cell .map-feature-stretch.ship-span {
+      overflow: visible;
+    }
+
+    .cell .map-feature-stretch.ship-span svg {
+      position: absolute;
+      width: var(--cell-size);
+      height: var(--cell-size);
+      left: calc((100% - var(--cell-size)) / 2);
+      top: calc((100% - var(--cell-size)) / 2);
+      /* The hull clip reaches a little past 0 and 24 so the stroke gets to
+         the shared edge. Keep that extra ink inside this cell. */
+      overflow: hidden;
+    }
+
     .cell .map-feature-stretch.is-underlay {
       opacity: 0.28;
     }
@@ -1891,9 +1910,10 @@
 
     function shipSvg(n, r, c) {
       // A one-cell ship is the approved icon. A straight row or column keeps
-      // rounded ends. Any wider block is one hull: bows on the short ends,
-      // and a covered cell stays part of that hull. Neighbors come from
-      // featureNeighbors, same as bed, so a wall or window still splits it.
+      // rounded ends. A two-cell block is one capsule. A thicker block is one
+      // rounded hull whose border runs across every cell. A covered cell stays
+      // part of that hull. Neighbors come from featureNeighbors, same as bed,
+      // so a wall or window still splits it.
       if (!n.left && !n.right && !n.up && !n.down) return getMapItem('ship').svg;
 
       const hRun = (n.left || n.right) && !n.up && !n.down;
@@ -1966,7 +1986,8 @@
 
       if (stretchable) {
         const neighbors = featureNeighbors(cellR, cellC, itemId);
-        icon.className = 'map-feature-stretch' + (underlay ? ' is-underlay' : '');
+        const shipSpan = itemId === 'ship' && (neighbors.left || neighbors.right || neighbors.up || neighbors.down);
+        icon.className = 'map-feature-stretch' + (underlay ? ' is-underlay' : '') + (shipSpan ? ' ship-span' : '');
         icon.innerHTML = stretchSvgForCell(itemId, neighbors, cellR, cellC);
       } else {
         icon.className = underlay ? 'map-feature-underlay' : 'map-feature-icon';

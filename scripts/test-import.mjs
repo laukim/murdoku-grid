@@ -126,7 +126,45 @@ assert.ok(redoKeys.indexOf("redo()") < redoKeys.indexOf("MAP_ITEM_BY_SHORTCUT"),
   const ell = shipHullMarkup([[0, 0], [0, 1], [0, 2], [1, 0], [2, 0]], 0, 0);
   assert.match(ell, /L5\.6 15\.93/, "an L rounds the convex corner");
   assert.doesNotMatch(ell, /fill=/);
+
+  const block = (rows, cols) => {
+    const cells = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) cells.push([r, c]);
+    }
+    return cells;
+  };
+  const fourByThree = block(3, 4);
+  const end = shipHullMarkup(fourByThree, 0, 0);
+  assert.match(end, /M21 5\.5L26 5\.5/, "4×3 top rail enters the first column");
+  assert.match(end, /L2\.66 21\.59/, "4×3 corner is rounded, not a full-height semicircle");
+  assert.match(end, /22\.5 6\.8L22\.5 26/, "4×3 leading cell keeps one thwart");
+  assert.doesNotMatch(end, /M5\.5 5\.5/, "4×3 corner is not square");
+  assert.doesNotMatch(end, /M4\.31 /, "4×3 end is not the three-row semicircle");
+  const bay = shipHullMarkup(fourByThree, 1, 0);
+  assert.match(bay, /2\.5 24L2\.5 0/, "4×3 end column keeps a straight side across the cell");
+  assert.match(bay, /9\.05 12L20\.43 12/, "4×3 end bay keeps the slats");
+  assert.match(shipHullMarkup(fourByThree, 0, 2), /M-2 5\.5L26 5\.5/, "4×3 rail runs across an interior cell");
+  const farEnd = shipHullMarkup(fourByThree, 0, 3);
+  assert.match(farEnd, /M-2 5\.5L3 5\.5/, "4×3 top rail enters the last column");
+
+  const threeByFour = block(4, 3);
+  const topEnd = shipHullMarkup(threeByFour, 0, 0);
+  assert.match(topEnd, /M5\.5 21L5\.5 26/, "3×4 side rail enters the top row");
+  assert.match(topEnd, /L21\.59 2\.66/, "3×4 corner is rounded, not a full-width semicircle");
+  assert.match(topEnd, /6\.8 22\.5L26 22\.5/, "3×4 leading cell keeps one thwart");
+  assert.doesNotMatch(topEnd, /M4\.31 /, "3×4 end is not the four-row semicircle");
+  const topBay = shipHullMarkup(threeByFour, 0, 1);
+  assert.match(topBay, /24 2\.5L0 2\.5/, "3×4 top end runs across the middle column");
+  assert.match(topBay, /12 9\.05L12 20\.43/, "3×4 end bay keeps the slats");
+  assert.match(shipHullMarkup(threeByFour, 2, 0), /M5\.5 -2L5\.5 26/, "3×4 side runs across an interior row");
 }
+const stretchCss = page.slice(page.indexOf(".cell .map-feature-stretch svg"), page.indexOf(".cell .map-feature-stretch.is-underlay"));
+assert.match(stretchCss, /width: 88%;\s*height: 88%;/, "bed, carpet, car, and oil-slick stretch drawings stay at 88%");
+assert.match(stretchCss, /\.map-feature-stretch\.ship-span svg \{[^}]*width: var\(--cell-size\);\s*height: var\(--cell-size\);/s, "a multi-cell ship fills the cell border box");
+const iconFn = page.slice(page.indexOf("function appendMapItemIcon"), page.indexOf("function selectMapItem"));
+assert.match(iconFn, /itemId === 'ship' && \(neighbors\.left \|\| neighbors\.right \|\| neighbors\.up \|\| neighbors\.down\)/);
+assert.match(iconFn, /ship-span/);
 const neighborFn = page.slice(page.indexOf("function featureNeighbors"), page.indexOf("function tableSvg"));
 assert.match(neighborFn, /const horizontalOnly = id === 'car'/);
 assert.match(neighborFn, /edgeClosed/);
