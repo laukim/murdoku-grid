@@ -209,6 +209,30 @@ assert.throws(
   () => importBoardSource(JSON.stringify({ width: 6, height: 6, crossed: [36] })),
   /outside the grid/,
 );
+assert.throws(
+  () => importBoardSource(JSON.stringify({ width: 31, height: 24, thickH: [12], crossed: [] })),
+  /Width must be an integer from 2 to 30/,
+);
+
+{
+  const layout = expectLayout(JSON.stringify({
+    title: "Vol3 paste",
+    width: 24,
+    height: 24,
+    thickH: [12],
+    thickV: [12],
+    crossed: [0, 24 * 24 - 1],
+  }));
+  assert.equal(layout.width, 24);
+  assert.equal(layout.height, 24);
+  assert.equal(layout.walls.length, 24 + 24);
+  assert.ok(layout.walls.includes("h,11,0"));
+  assert.ok(layout.walls.includes("v,0,11"));
+  assert.deepEqual(layout.objects, [
+    { r: 0, c: 0, id: "other" },
+    { r: 23, c: 23, id: "other" },
+  ]);
+}
 
 const htmlPage = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 assert.match(htmlPage, /id="boardPaste"/);
@@ -218,6 +242,9 @@ assert.match(htmlPage, /id: 'cash-register'/);
 assert.match(htmlPage, /id="mapLegend"/);
 assert.match(htmlPage, /map-legend-item/);
 assert.match(htmlPage, /if \(!canEditLayout\(\)\) return layout\.title/);
+assert.match(htmlPage, /id="rows" type="number" min="2" max="30"/);
+assert.match(htmlPage, /id="cols" type="number" min="2" max="30"/);
+assert.match(htmlPage, /numRows > 30 \|\| numCols < 2 \|\| numCols > 30/);
 
 function runCli(args) {
   return new Promise((resolve) => {

@@ -4,6 +4,8 @@ import { SCHEMA_SQL } from "./schema.js";
 
 const MAX_TITLE = 80;
 const MAX_LABEL = 40;
+const MIN_BOARD = 2;
+const MAX_BOARD = 30;
 const FEATURE_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 export async function ensureSchema(db) {
@@ -34,8 +36,8 @@ export function normalizeLayoutInput(body) {
   }
 
   const { width, height } = body;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || width > 20 || height < 2 || height > 20) {
-    return { ok: false, error: "Width and height must be integers from 2 to 20" };
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < MIN_BOARD || width > MAX_BOARD || height < MIN_BOARD || height > MAX_BOARD) {
+    return { ok: false, error: "Width and height must be integers from 2 to 30" };
   }
 
   const characters = normalizeCharacters(body.characters);

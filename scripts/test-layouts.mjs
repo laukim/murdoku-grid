@@ -233,6 +233,8 @@ const deps = { now: clock(), id: ids() };
   const cases = [
     sample({ title: "  " }),
     sample({ width: 1, height: 3 }),
+    sample({ width: 31, height: 24, walls: [], objects: [], marks: [] }),
+    sample({ width: 24, height: 31, walls: [], objects: [], marks: [] }),
     sample({ walls: ["h,9,0"] }),
     sample({ walls: ["wall"] }),
     sample({ objects: [{ r: 0, c: 1, id: "Tree" }] }),
@@ -576,6 +578,48 @@ const deps = { now: clock(), id: ids() };
     deps,
   });
   assert.equal(badWindow.status, 400);
+}
+
+{
+  const characters = [];
+  for (let i = 0; i < 23; i++) characters.push(String.fromCharCode(65 + i));
+  characters.push("V");
+  const created = await call(env, "POST", "/api/layouts", {
+    body: {
+      title: "Vol3 #80",
+      width: 24,
+      height: 24,
+      characters,
+      walls: ["h,11,0", "v,0,11"],
+      windows: ["h,11,1"],
+      objects: [
+        { r: 0, c: 0, id: "table" },
+        { r: 23, c: 23, id: "tree" },
+      ],
+      marks: [{ r: 23, c: 0, confirmed: null, blocked: false, pencil: [0, 23] }],
+    },
+    deps,
+  });
+  assert.equal(created.status, 201, created.body?.error);
+  assert.equal(created.body.layout.width, 24);
+  assert.equal(created.body.layout.height, 24);
+  const loaded = await call(env, "GET", `/api/layouts/${created.body.layout.id}`);
+  assert.equal(loaded.status, 200);
+  assert.equal(loaded.body.layout.width, 24);
+  assert.equal(loaded.body.layout.height, 24);
+  assert.deepEqual(loaded.body.layout.walls, ["h,11,0", "v,0,11"]);
+  assert.deepEqual(loaded.body.layout.windows, ["h,11,1"]);
+  assert.deepEqual(loaded.body.layout.objects, [
+    { r: 0, c: 0, id: "table" },
+    { r: 23, c: 23, id: "tree" },
+  ]);
+
+  const tooBig = await call(env, "POST", "/api/layouts", {
+    body: sample({ title: "Too big", width: 31, height: 31, walls: [], objects: [], marks: [] }),
+    deps,
+  });
+  assert.equal(tooBig.status, 400);
+  assert.match(tooBig.body.error, /integers from 2 to 30/);
 }
 
 console.log("layouts api tests passed");

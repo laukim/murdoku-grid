@@ -303,8 +303,40 @@ const garden = JSON.parse(readFileSync(new URL("../examples/garden-path.json", i
   assert.deepEqual(layout.walls, ["v,0,1", "v,1,1"]);
 }
 
-expectReject({ width: 1, height: 3, walls: [] }, /Width must be an integer from 2 to 20/);
+expectReject({ width: 1, height: 3, walls: [] }, /Width must be an integer from 2 to 30/);
+expectReject({ width: 31, height: 24, walls: [] }, /Width must be an integer from 2 to 30/);
+expectReject({ width: 24, height: 31, walls: [] }, /Height must be an integer from 2 to 30/);
+expectReject({ rooms: Array.from({ length: 31 }, () => "A".repeat(24)) }, /Room map height must be from 2 to 30/);
 expectReject({ rooms: ["AB", "ABC"] }, /row 2/);
+
+{
+  const rooms = Array.from({ length: 24 }, (_, r) => (r < 12 ? "A" : "B").repeat(24));
+  const layout = expectImport({
+    title: "Vol3 #80",
+    rooms,
+    windows: ["h,11,0"],
+    objects: [
+      { r: 0, c: 0, id: "table" },
+      { r: 23, c: 23, id: "tree" },
+    ],
+  });
+  assert.equal(layout.width, 24);
+  assert.equal(layout.height, 24);
+  assert.equal(layout.characters.length, 24);
+  assert.ok(layout.walls.includes("h,11,1"));
+  assert.deepEqual(layout.windows, ["h,11,0"]);
+  assert.deepEqual(layout.objects, [
+    { r: 0, c: 0, id: "table" },
+    { r: 23, c: 23, id: "tree" },
+  ]);
+}
+
+{
+  const layout = expectImport({ title: "Thirty", width: 30, height: 30, walls: [] });
+  assert.equal(layout.width, 30);
+  assert.equal(layout.height, 30);
+  assert.equal(layout.characters.length, 26);
+}
 expectReject({ width: 3, height: 2, walls: ["h,9,0"] }, /outside the grid/);
 expectReject({ width: 3, height: 2, walls: [{ from: [0, 0], to: [1, 1] }] }, /adjacent/);
 expectReject({ width: 3, height: 2, objects: [{ r: 0, c: 0, id: "Not an id!!" }] }, /Invalid object id/);
