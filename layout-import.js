@@ -38,6 +38,9 @@ export const KNOWN_OBJECT_IDS = [
 
 const MAX_TITLE = 80;
 const MAX_LABEL = 40;
+const MIN_BOARD = 2;
+const MAX_BOARD = 30;
+const MAX_CHARACTERS = 26;
 const FEATURE_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 export function importBoardSource(text, options = {}) {
@@ -116,7 +119,9 @@ function unwrap(input) {
 
 function requireSize(raw, label) {
   const n = asInt(raw);
-  if (n == null || n < 2 || n > 20) throw new Error(`${label} must be an integer from 2 to 20`);
+  if (n == null || n < MIN_BOARD || n > MAX_BOARD) {
+    throw new Error(`${label} must be an integer from ${MIN_BOARD} to ${MAX_BOARD}`);
+  }
   return n;
 }
 
@@ -138,9 +143,13 @@ function readTitle(raw, fallback) {
 
 function readZoneMap(raw, widthHint, heightHint) {
   const rows = zoneRows(raw, asInt(widthHint), asInt(heightHint));
-  if (rows.length < 2 || rows.length > 20) throw new Error("Room map height must be from 2 to 20");
+  if (rows.length < MIN_BOARD || rows.length > MAX_BOARD) {
+    throw new Error(`Room map height must be from ${MIN_BOARD} to ${MAX_BOARD}`);
+  }
   const width = rows[0].length;
-  if (width < 2 || width > 20) throw new Error("Room map width must be from 2 to 20");
+  if (width < MIN_BOARD || width > MAX_BOARD) {
+    throw new Error(`Room map width must be from ${MIN_BOARD} to ${MAX_BOARD}`);
+  }
   rows.forEach((row, index) => {
     if (row.length !== width) {
       throw new Error(`Room map row ${index + 1} has ${row.length} cells but width is ${width}`);
@@ -283,7 +292,7 @@ function parseWallKey(key, width, height, noun = "Wall") {
 
 function readCharacters(raw, width, height) {
   if (raw == null) return defaultCharacters(width, height);
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 26) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_CHARACTERS) {
     throw new Error("Characters must be 1–26 labels");
   }
   return raw.map((label) => {
@@ -297,7 +306,7 @@ function readCharacters(raw, width, height) {
 }
 
 function defaultCharacters(width, height) {
-  const n = Math.min(width, height);
+  const n = Math.min(MAX_CHARACTERS, Math.min(width, height));
   const labels = [];
   for (let i = 0; i < n - 1; i++) labels.push(String.fromCharCode(65 + i));
   labels.push("V");

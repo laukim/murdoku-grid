@@ -78,7 +78,7 @@ This repo cannot change the Google Cloud console. Add the origin there before th
 | `PUT` | `/api/layouts/:id/progress` | `{ "marks": [ ... ], "ships": [ { "r": 1, "c": 0, "id": "ship" } ] }` | `{ progress }`. Session cookie required. Writes `solve_progress` for that `sub` and puzzle. `ships` may be omitted and then stores `[]`. Each ship is `{ r, c, id: "ship" }` on a cell of the puzzle. Any other id, including `barrel`, is `400` and does not write. Title, walls, windows, objects, characters, and `user_sub` in the body are ignored. The `layouts` row is not updated, so a guest ship is not added to `objects_json`. `400` when marks or ships do not fit the puzzle. `404` when the layout does not exist |
 | `DELETE` | `/api/layouts/:id/progress` | | `{ ok: true }`. Session cookie required. Removes that account’s progress for the puzzle. `404` when the layout does not exist |
 
-`width` is the column count and `height` is the row count (2–20). A layout body:
+`width` is the column count and `height` is the row count (2–30). A layout body:
 
 ```json
 {
@@ -119,7 +119,7 @@ A file can describe rooms in any of these ways:
 
 - `rooms`, `zones`, `roomMap`, or `zoneMap`: a grid of room ids. Each row is an array (`[1, 1, 2, 2]`), a character string (`"AABB"`), or comma-separated ids (`"living room,study"`). A flat list of one id per cell is row-major and needs `width` and `height`. Adjacent cells with different ids become walls.
 - `walls`, `wallSegments`, or `edges`: internal borders, with or without a room map. Extra walls are added on top of a map. Each entry can be `"h,r,c"` / `"v,r,c"`, `{ "dir": "h", "r": 0, "c": 1 }`, `{ "from": [0, 0], "to": [0, 1] }`, or `[[0, 0], [1, 0]]`. `h,r,c` is the line under row `r` at column `c`. `v,r,c` is the line to the right of column `c` in row `r`.
-- `width` and `height` (columns and rows, 2–20). Optional when a room map sets the size. A wall-only file needs both.
+- `width` and `height` (columns and rows, 2–30). Optional when a room map sets the size. A wall-only file needs both.
 
 Optional objects use `obstacles`, `objects`, `features`, or a grid in `obstacleMap` / `objectMap`. A cell is `{ "r": 0, "c": 2, "id": "tree" }` (`row`/`col`/`x`/`y` and `type` work too). Two entries may share `r` and `c` when one is `ship`, `bed`, `carpet`, or `oil-slick` and the other is an obstacle, or when one is `ship` and the other is `chair` or `bed`. Other duplicates on one cell keep the later object. Import JSON draws the file on the board. It does not update an existing saved layout id. In a grid, `""`, `"-"`, and `"."` are empty. Ids drawn by the picker: `chair`, `bed`, `carpet`, `car`, `oil-slick`, `horse`, `ship`, `table`, `bookshelf`, `cash-register`, `plant`, `tree`, `tv`, `statue`, `boulder`, `rubble`, `crate`, `bush`, `cow`, `boar`, `barrel`, `other`. Any other lowercase slug is kept so a later pass can still edit that cell; the grid shows it with the generic obstacle icon. `windows` uses the same `h,r,c` / `v,r,c` keys as walls.
 

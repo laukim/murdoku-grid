@@ -19,6 +19,8 @@
  */
 
 const THICK_PX = 8;
+const MIN_BOARD = 2;
+const MAX_BOARD = 30;
 
 export function parseBoardPaste(text) {
   const trimmed = String(text ?? "").trim();
@@ -555,7 +557,9 @@ function asInt(raw) {
 
 function requireDim(raw, label) {
   const n = asInt(raw);
-  if (n == null) throw new Error(`${label} must be an integer from 2 to 20`);
+  if (n == null || n < MIN_BOARD || n > MAX_BOARD) {
+    throw new Error(`${label} must be an integer from ${MIN_BOARD} to ${MAX_BOARD}`);
+  }
   return n;
 }
 
